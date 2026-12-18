@@ -9,6 +9,7 @@ import sys
 from . import doctor as doc
 from .config import Config, load, validate
 from .render import OPEN5GS_FILES, patch_open5gs, render_gnb
+from . import trace as tr
 from .system import Host
 
 OUT_DIR = os.path.expanduser("~/.oran-homelab")
@@ -129,7 +130,26 @@ def cmd_up(args, cfg, ctx) -> int:
     return 0
 
 
-COMMANDS = {"doctor": cmd_doctor, "render": cmd_render, "install-core": cmd_install_core,
+def cmd_trace(args, cfg, ctx) -> int:
+    lines: list[str] = []
+    for path in [args.gnb_log] + list(args.core_log):
+        text = ctx.host.read(os.path.expanduser(path))
+        if text is None:
+            print(f"cannot read {path}", file=sys.stderr)
+            if path == args.gnb_log:
+                return 2
+            continue
+        lines += text.splitlines()
+    rep = tr.analyse(lines)
+    print(tr.format_report(rep))
+    if args.json:
+        with open(args.json, "w") as f:
+            f.write(tr.to_json(rep))
+        print(f"\nwrote {args.json}")
+    return 0 if rep.complete else 1
+
+
+COMMANDS = {"trace": cmd_trace, "doctor": cmd_doctor, "render": cmd_render, "install-core": cmd_install_core,
             "apply-core": cmd_apply_core, "provision": cmd_provision, "nat": cmd_nat, "up": cmd_up}
 
 
@@ -137,6 +157,9 @@ def main(argv=None, host=None) -> int:
     p = argparse.ArgumentParser(prog="oran-homelab", description="USRP B210 + Open5GS + OCUDU gNB homelab tooling")
     p.add_argument("command", choices=COMMANDS)
     p.add_argument("-c", "--config", default="homelab.toml")
+    p.add_argument("--gnb-log", default="/tmp/gnb.log", help="trace: gNB log file")
+    p.add_argument("--core-log", action="append", default=[], help="trace: extra core log, e.g. /var/log/open5gs/amf.log (repeatable)")
+    p.add_argument("--json", help="trace: also write the machine-readable report here")
     p.add_argument("--dry-run", action="store_true", help="print the privileged commands instead of running them")
     args = p.parse_args(argv)
     try:

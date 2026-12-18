@@ -62,6 +62,9 @@ expert_phy:
 log:
   filename: /tmp/gnb.log
   all_level: warning
+  # Attach tracing (`oran-homelab trace`) reads RRC and NGAP message names at info level.
+  rrc_level: info
+  ngap_level: info
 
 pcap:
   mac_enable: false

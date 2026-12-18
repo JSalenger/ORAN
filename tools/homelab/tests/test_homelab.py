@@ -133,3 +133,33 @@ class Cli(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Trace(unittest.TestCase):
+    def test_stops_at_authentication(self):
+        from oran_homelab import trace as t
+        lines = ["Rx PDU: NGSetupResponse", "[RRC] Rx SRB0 UL-CCCH rrcSetupRequest", "[RRC] Tx SRB0 DL-CCCH rrcSetup",
+                 "[RRC] Rx SRB1 UL-DCCH rrcSetupComplete", "Tx PDU ue=0: InitialUEMessage", "Rx PDU ue=0: DownlinkNASTransport",
+                 "[AMF] Authentication failure (MAC failure)"]
+        r = t.analyse(lines)
+        self.assertEqual(r.furthest, "dl_nas")
+        self.assertEqual(r.stopped_before, "ul_nas")
+        self.assertIn("auth_failure", r.signatures)
+        self.assertIn("Ki/OPc", r.hint)
+
+    def test_no_attach_and_gap_register(self):
+        from oran_homelab import trace as t
+        r = t.analyse(["Rx PDU: NGSetupResponse", "[RRC] SIB9 not supported", "NG Setup failed. Cause: x"])
+        self.assertEqual(r.stopped_before, "rrc_setup_request")
+        self.assertEqual(len(r.spec_gaps), 1)
+        self.assertIn("ng_setup_failed", r.signatures)
+        self.assertIn("possible_spec_gaps", t.to_json(r))
+
+    def test_rrc_setup_not_confused(self):
+        from oran_homelab import trace as t
+        r = t.analyse(["Rx SRB0 UL-CCCH rrcSetupRequest"])
+        self.assertFalse(dict((s, ok) for s, _, ok in r.stages)["rrc_setup"])
+
+    def test_cli(self):
+        host = FakeHost({"/tmp/gnb.log": "Rx PDU: NGSetupResponse\n"})
+        self.assertEqual(main(["trace", "-c", EXAMPLE], host=host), 1)

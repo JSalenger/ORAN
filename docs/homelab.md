@@ -26,7 +26,20 @@ Use `--dry-run` to print every privileged command without running it.
 | `apply-core` | sets PLMN/TAC in `/etc/open5gs/amf.yaml` and `nrf.yaml` (backs up as `.oran-bak`) and restarts them |
 | `provision` | adds each `[[sim]]` to the Open5GS database with `open5gs-dbctl` (IMSI, Ki, OPc, APN) |
 | `nat` | enables IP forwarding, creates `ogstun` if missing, adds MASQUERADE and FORWARD rules for the UE subnet |
+| `trace` | reads the gNB log (and optional Open5GS logs) and prints how far a phone attach got, the likely cause where it stopped, known failure signatures, and possible unsupported spec features. `--json out.json` writes a machine-readable report |
 | `up` | all of the above in order, runs the doctor, then starts `gnb` (refuses if any check fails) |
+
+## Attach tracer
+
+```sh
+python3 -m oran_homelab trace --core-log /var/log/open5gs/amf.log --json attach.json
+```
+
+The generated gNB config turns on RRC and NGAP logging at info level, so the tracer can follow the attach
+(RRCSetupRequest, NAS exchange, security mode, context setup, PDU session). The JSON report is meant for the two
+long-term registers: `signatures` (where the RAN fails) and `possible_spec_gaps` (log lines that look like
+unsupported features). Message names and log wording come from reading the OCUDU source; the matching rules are
+untested against a live log and will need tuning on first use.
 
 ## Transmit authorisation
 
