@@ -1,0 +1,47 @@
+# Homelab: USRP B210 + Open5GS + OCUDU gNB
+
+`tools/homelab` is a standard-library-only Python 3.11+ tool that gets a USRP B210, Open5GS and an
+OCUDU gNB (built from the `JSalenger/ocudu` fork) talking to a phone. **Status: unit tested only; not yet run
+against real hardware or a phone.** Expect to report and fix rough edges.
+
+## Quick start (Ubuntu/Debian)
+
+```sh
+cd tools/homelab
+cp homelab.example.toml homelab.toml     # set country, SIM values, band
+python3 -m oran_homelab install-core     # Open5GS from the open5gs PPA
+python3 -m oran_homelab doctor           # tells you what is wrong and how to fix it
+python3 -m oran_homelab up               # patch core, add SIMs, NAT, render gNB config, start gNB
+```
+
+Use `--dry-run` to print every privileged command without running it.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `doctor` | UHD and FPGA images, B210 on USB 3, udev rules, CPU governor, band/ARFCN/gain sanity, regulatory gate, Open5GS services, PLMN/TAC match, IP forwarding, NAT |
+| `render` | writes `~/.oran-homelab/gnb.yml` for OCUDU from `homelab.toml` |
+| `install-core` | installs Open5GS from `ppa:open5gs/latest` |
+| `apply-core` | sets PLMN/TAC in `/etc/open5gs/amf.yaml` and `nrf.yaml` (backs up as `.oran-bak`) and restarts them |
+| `provision` | adds each `[[sim]]` to the Open5GS database with `open5gs-dbctl` (IMSI, Ki, OPc, APN) |
+| `nat` | enables IP forwarding, creates `ogstun` if missing, adds MASQUERADE and FORWARD rules for the UE subnet |
+| `up` | all of the above in order, runs the doctor, then starts `gnb` (refuses if any check fails) |
+
+## Transmit authorisation
+
+The doctor fails until `site.authorised = true` and `site.country` is set. Operating a cellular base station
+without a licence is illegal in most places. The regulatory text in the tool is a short hint, not legal advice, and
+the band table is not a statement that a band is legal. Cabled operation through attenuators into a shielded
+box is the safe way to start.
+
+## Known limits
+
+- NAT rules are not persistent across reboots; re-run `nat` (or `up`).
+- Assumes Open5GS on the same host as the gNB (AMF NGAP on `127.0.0.5`).
+- FR1 bands n1, n3, n7, n8, n20, n28, n38, n40, n41, n48, n77, n78; 5 to 20 MHz.
+- Not covered yet: programmable-SIM writer steps (see your SIM vendor's tool), GPSDO wiring, Docker.
+
+## Tests
+
+`python3 -m unittest discover -s tools/homelab/tests`

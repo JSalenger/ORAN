@@ -1,0 +1,179 @@
+"""Setup doctor: checks everything around the gNB that makes B210 first-use painful."""
+
+import re
+from dataclasses import dataclass
+
+from .bands import BANDS, SRATE_MHZ, arfcn_to_mhz, regime_for
+from .config import Config, validate
+from .render import effective_arfcn
+
+PASS, WARN, FAIL, INFO = "PASS", "WARN", "FAIL", "INFO"
+
+ETTUS_VID = "2500"
+
+
+@dataclass
+class Result:
+    status: str
+    name: str
+    msg: str
+    fix: str = ""
+
+
+def check_uhd(h) -> list[Result]:
+    if not h.which("uhd_find_devices"):
+        return [Result(FAIL, "UHD", "UHD is not installed.",
+                       "Ubuntu/Debian: sudo apt install libuhd-dev uhd-host && sudo uhd_images_downloader")]
+    ver = h.run(["uhd_config_info", "--version"]).out.strip() or "unknown version"
+    res = [Result(PASS, "UHD", f"installed ({ver}).")]
+    imgs = h.run(["uhd_config_info", "--images-dir"]).out.strip()
+    if imgs and h.exists(imgs) and h.glob(f"{imgs}/usrp_b2*"):
+        res.append(Result(PASS, "UHD images", f"B2xx FPGA images found in {imgs}."))
+    else:
+        res.append(Result(FAIL, "UHD images", "B2xx FPGA/firmware images not found.",
+                          "sudo uhd_images_downloader  (or: sudo apt install uhd-host)"))
+    return res
+
+
+def check_usb(h) -> list[Result]:
+    found = []
+    for d in h.glob("/sys/bus/usb/devices/*"):
+        if (h.read(f"{d}/idVendor") or "").strip() == ETTUS_VID:
+            found.append((d, (h.read(f"{d}/speed") or "").strip()))
+    if not found:
+        return [Result(FAIL, "B210 on USB", "No Ettus USRP seen on USB.",
+                       "Plug it into a USB 3 port with the supplied cable, then re-run. Check `lsusb` for 2500:0020.")]
+    d, speed = found[0]
+    if speed in ("5000", "10000", "20000"):
+        return [Result(PASS, "B210 on USB", f"found, link speed {speed} Mbit/s (USB 3).")]
+    return [Result(FAIL, "B210 on USB", f"found but link speed is {speed or '?'} Mbit/s (USB 2 or worse).",
+                   "Use a blue/SS USB 3 port, a short good cable, and avoid hubs. USB 2 cannot carry 20 MHz.")]
+
+
+def check_udev(h) -> list[Result]:
+    rules = h.glob("/etc/udev/rules.d/*uhd*") + h.glob("/lib/udev/rules.d/*uhd*") + h.glob("/usr/lib/udev/rules.d/*uhd*")
+    if rules:
+        return [Result(PASS, "udev rules", f"present ({rules[0]}).")]
+    return [Result(WARN, "udev rules", "UHD udev rules not found; you may need root to open the B210.",
+                   "sudo cp /usr/lib/uhd/utils/uhd-usrp.rules /etc/udev/rules.d/ && sudo udevadm control --reload-rules && sudo udevadm trigger")]
+
+
+def check_cpu(h) -> list[Result]:
+    govs = {(h.read(p) or "").strip() for p in h.glob("/sys/devices/system/cpu/cpu[0-9]*/cpufreq/scaling_governor")}
+    govs.discard("")
+    if not govs:
+        return [Result(INFO, "CPU governor", "no cpufreq information (VM or unsupported); skipping.")]
+    if govs == {"performance"}:
+        return [Result(PASS, "CPU governor", "all cores on 'performance'.")]
+    return [Result(WARN, "CPU governor", f"governors in use: {', '.join(sorted(govs))}. Frequency scaling causes late/underrun samples.",
+                   "sudo cpupower frequency-set -g performance   (or: echo performance | sudo tee /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor)")]
+
+
+def check_config(cfg: Config) -> list[Result]:
+    errs = validate(cfg)
+    if errs:
+        return [Result(FAIL, "homelab.toml", e) for e in errs]
+    res = [Result(PASS, "homelab.toml", "values are consistent (PLMN, SIM identities, band).")]
+    band = BANDS[cfg.band]
+    arfcn = effective_arfcn(cfg)
+    mhz = arfcn_to_mhz(arfcn)
+    half = cfg.bandwidth_mhz / 2
+    if band.dl_low_mhz + half <= mhz <= band.dl_high_mhz - half:
+        res.append(Result(PASS, "Frequency", f"ARFCN {arfcn} = {mhz:.3f} MHz, inside n{cfg.band} with {cfg.bandwidth_mhz} MHz."))
+    else:
+        res.append(Result(FAIL, "Frequency", f"ARFCN {arfcn} = {mhz:.3f} MHz leaves n{cfg.band} "
+                          f"({band.dl_low_mhz}-{band.dl_high_mhz} MHz) with {cfg.bandwidth_mhz} MHz bandwidth.",
+                          "Pick a dl_arfcn that puts the whole channel inside the band."))
+    if mhz > 6000 or mhz < 70:
+        res.append(Result(FAIL, "B210 range", f"{mhz:.0f} MHz is outside the B210 range (70 MHz - 6 GHz)."))
+    if cfg.tx_gain > 89.8 or cfg.rx_gain > 76 or cfg.tx_gain < 0 or cfg.rx_gain < 0:
+        res.append(Result(FAIL, "Gain", "B210 gain range is tx 0-89.8 dB, rx 0-76 dB.", "Lower the value in homelab.toml."))
+    elif cfg.tx_gain > 80:
+        res.append(Result(WARN, "Gain", f"tx_gain {cfg.tx_gain:g} is high; harmonics/spurs grow and you radiate further than you may be allowed to.",
+                          "Start near 60-70 with the phone close, or cabled via attenuators."))
+    else:
+        res.append(Result(PASS, "Gain", f"tx {cfg.tx_gain:g} dB, rx {cfg.rx_gain:g} dB, srate {SRATE_MHZ[cfg.bandwidth_mhz]} MS/s."))
+    if cfg.clock == "internal":
+        res.append(Result(INFO, "Clock", "using the B210's internal TCXO (about +-2 ppm). Phones usually attach, but "
+                          "an external 10 MHz/GPSDO (radio.clock = \"external\" or \"gpsdo\") is more stable, especially above 3 GHz."))
+    else:
+        res.append(Result(INFO, "Clock", f"configured for {cfg.clock} reference. The gNB fails to start if the B210 sees no lock, so check wiring first."))
+    return res
+
+
+def check_regulatory(cfg: Config) -> list[Result]:
+    regime = regime_for(cfg.country) if cfg.country else None
+    if regime is None:
+        return [Result(FAIL, "Authorisation", "site.country is not set.", "Set site.country to your ISO code, e.g. \"US\".")]
+    hint = regime["hints"].get(cfg.band, regime["default"])
+    if not cfg.authorised:
+        return [Result(FAIL, "Authorisation",
+                       f"site.authorised is false. {regime['name']}: {hint}",
+                       "Get the licence/permission, or run cabled into a shielded box with attenuators (conducted only), "
+                       "then set site.authorised = true. Regulatory text here is a hint, not legal advice.")]
+    return [Result(WARN, "Authorisation",
+                   f"you state you are authorised to transmit on n{cfg.band}. {regime['name']}: {hint}",
+                   "Verify the licence terms (frequency, power, location) yourself.")]
+
+
+def check_core(h, cfg: Config) -> list[Result]:
+    res = []
+    if not h.which("open5gs-amfd"):
+        return [Result(FAIL, "Open5GS", "Open5GS is not installed.",
+                       "oran-homelab install-core   (Ubuntu: uses the open5gs PPA)")]
+    res.append(Result(PASS, "Open5GS", "installed."))
+    down = [s for s in ("amfd", "smfd", "upfd", "nrfd", "udmd", "udrd", "ausfd")
+            if h.run(["systemctl", "is-active", f"open5gs-{s}"]).out.strip() != "active"]
+    if down:
+        res.append(Result(FAIL, "Open5GS services", f"not running: {', '.join(down)}.",
+                          "sudo systemctl restart open5gs-*  then: journalctl -u open5gs-amfd -n 50"))
+    else:
+        res.append(Result(PASS, "Open5GS services", "AMF, SMF, UPF, NRF, UDM, UDR, AUSF active."))
+    amf = h.read(f"{cfg.open5gs_dir}/amf.yaml") or ""
+    mcc, mnc = re.search(r"mcc:\s*(\S+)", amf), re.search(r"mnc:\s*(\S+)", amf)
+    tac = re.search(r"tac:\s*(\S+)", amf)
+    if not amf:
+        res.append(Result(WARN, "PLMN/TAC match", f"could not read {cfg.open5gs_dir}/amf.yaml (needs root?)."))
+    elif (mcc and mcc.group(1) == cfg.mcc and mnc and mnc.group(1) == cfg.mnc and tac and tac.group(1) == str(cfg.tac)):
+        res.append(Result(PASS, "PLMN/TAC match", f"AMF and gNB both use PLMN {cfg.plmn}, TAC {cfg.tac}."))
+    else:
+        res.append(Result(FAIL, "PLMN/TAC match", "AMF PLMN/TAC differ from homelab.toml; NG setup will be rejected.",
+                          "oran-homelab apply-core"))
+    return res
+
+
+def check_nat(h, cfg: Config) -> list[Result]:
+    res = []
+    fwd = (h.read("/proc/sys/net/ipv4/ip_forward") or "").strip()
+    res.append(Result(PASS if fwd == "1" else FAIL, "IP forwarding",
+                      "enabled." if fwd == "1" else "disabled: the phone attaches but has no internet.",
+                      "" if fwd == "1" else "oran-homelab nat   (or: sudo sysctl -w net.ipv4.ip_forward=1)"))
+    ipt = h.run(["iptables", "-t", "nat", "-S", "POSTROUTING"]).out
+    if cfg.ue_subnet in ipt and "MASQUERADE" in ipt:
+        res.append(Result(PASS, "NAT", f"masquerade rule for {cfg.ue_subnet} present."))
+    else:
+        res.append(Result(FAIL, "NAT", f"no MASQUERADE rule for {cfg.ue_subnet}.", "oran-homelab nat"))
+    if "ogstun" in h.run(["ip", "-br", "link"]).out:
+        res.append(Result(PASS, "ogstun", "UPF tunnel interface exists."))
+    else:
+        res.append(Result(WARN, "ogstun", "ogstun interface not found yet.", "oran-homelab nat creates it; the UPF also creates it when started."))
+    return res
+
+
+def run_all(h, cfg: Config) -> list[Result]:
+    out: list[Result] = []
+    for part in (check_uhd(h), check_usb(h), check_udev(h), check_cpu(h), check_config(cfg),
+                 check_regulatory(cfg), check_core(h, cfg), check_nat(h, cfg)):
+        out += part
+    return out
+
+
+def format_results(results: list[Result]) -> str:
+    lines = []
+    for r in results:
+        lines.append(f"[{r.status:4}] {r.name}: {r.msg}")
+        if r.fix and r.status in (FAIL, WARN):
+            lines.append(f"       fix: {r.fix}")
+    n = {s: sum(r.status == s for r in results) for s in (PASS, WARN, FAIL)}
+    lines.append(f"\n{n[PASS]} passed, {n[WARN]} warnings, {n[FAIL]} failed.")
+    return "\n".join(lines)

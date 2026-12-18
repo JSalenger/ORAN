@@ -1,0 +1,135 @@
+import os
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from oran_homelab import doctor as d
+from oran_homelab.bands import arfcn_to_mhz, mhz_to_arfcn
+from oran_homelab.cli import main
+from oran_homelab.config import Config, Sim, load, validate
+from oran_homelab.render import patch_open5gs, render_gnb
+from oran_homelab.system import Proc
+
+EXAMPLE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "homelab.example.toml")
+
+
+class FakeHost:
+    def __init__(self, files=None, cmds=None, tools=()):
+        self.files, self.cmds, self.tools = files or {}, cmds or {}, set(tools)
+
+    def which(self, n): return "/usr/bin/" + n if n in self.tools else None
+    def run(self, cmd, timeout=30): return self.cmds.get(tuple(cmd), Proc(1, ""))
+    def read(self, p): return self.files.get(p)
+    def exists(self, p): return p in self.files or any(k.startswith(p) for k in self.files)
+    def glob(self, pat):
+        import fnmatch
+        hits = set()
+        for k in self.files:
+            parts = k.split("/")
+            for i in range(2, len(parts) + 1):
+                cand = "/".join(parts[:i])
+                if fnmatch.fnmatchcase(cand, pat):
+                    hits.add(cand)
+        return sorted(hits)
+
+
+def good_cfg():
+    return Config(country="US", authorised=True, sims=[Sim("001010000000001", "0" * 32, "f" * 32)])
+
+
+class Arfcn(unittest.TestCase):
+    def test_known_values(self):
+        self.assertAlmostEqual(arfcn_to_mhz(632628), 3489.42, places=2)
+        self.assertAlmostEqual(arfcn_to_mhz(368500), 1842.5, places=3)
+        self.assertEqual(mhz_to_arfcn(3489.42), 632628)
+
+
+class Config_(unittest.TestCase):
+    def test_example_loads_and_validates(self):
+        cfg = load(EXAMPLE)
+        self.assertEqual(validate(cfg), [])
+
+    def test_imsi_must_match_plmn(self):
+        cfg = good_cfg(); cfg.sims[0].imsi = "310260000000001"
+        self.assertTrue(any("PLMN" in e for e in validate(cfg)))
+
+    def test_bad_key(self):
+        cfg = good_cfg(); cfg.sims[0].key = "xyz"
+        self.assertTrue(any("32 hex" in e for e in validate(cfg)))
+
+
+class Render(unittest.TestCase):
+    def test_gnb_fdd_internal_clock(self):
+        y = render_gnb(good_cfg())
+        self.assertIn("dl_arfcn: 368500", y)
+        self.assertIn("common_scs: 15", y)
+        self.assertIn("cfo_compensation: true", y)
+        self.assertNotIn("clock:", y)
+
+    def test_gnb_external_clock(self):
+        cfg = good_cfg(); cfg.clock = "external"
+        y = render_gnb(cfg)
+        self.assertIn("clock: external", y)
+        self.assertNotIn("cfo_compensation", y)
+
+    def test_patch_open5gs(self):
+        stock = "amf:\n  guami:\n    - plmn_id:\n        mcc: 999\n        mnc: 70\n  tai:\n    - plmn_id:\n        mcc: 999\n        mnc: 70\n      tac: 1\n"
+        out = patch_open5gs({"amf.yaml": stock}, good_cfg())["amf.yaml"]
+        self.assertEqual(out.count("mcc: 001"), 2)
+        self.assertEqual(out.count("mnc: 01"), 2)
+        self.assertIn("tac: 7", out)
+        self.assertEqual(patch_open5gs({"amf.yaml": out}, good_cfg()), {})  # idempotent
+
+
+class Doctor(unittest.TestCase):
+    def test_no_uhd(self):
+        self.assertEqual(d.check_uhd(FakeHost())[0].status, d.FAIL)
+
+    def test_usb2_fails(self):
+        h = FakeHost({"/sys/bus/usb/devices/1-2/idVendor": "2500\n", "/sys/bus/usb/devices/1-2/speed": "480\n"})
+        self.assertEqual(d.check_usb(h)[0].status, d.FAIL)
+
+    def test_usb3_passes(self):
+        h = FakeHost({"/sys/bus/usb/devices/2-1/idVendor": "2500\n", "/sys/bus/usb/devices/2-1/speed": "5000\n"})
+        self.assertEqual(d.check_usb(h)[0].status, d.PASS)
+
+    def test_governor(self):
+        p = "/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor"
+        self.assertEqual(d.check_cpu(FakeHost({p: "powersave\n"}))[0].status, d.WARN)
+        self.assertEqual(d.check_cpu(FakeHost({p: "performance\n"}))[0].status, d.PASS)
+
+    def test_arfcn_outside_band(self):
+        cfg = good_cfg(); cfg.dl_arfcn = 400000
+        self.assertTrue(any(r.name == "Frequency" and r.status == d.FAIL for r in d.check_config(cfg)))
+
+    def test_gain_limits(self):
+        cfg = good_cfg(); cfg.tx_gain = 95
+        self.assertTrue(any(r.name == "Gain" and r.status == d.FAIL for r in d.check_config(cfg)))
+
+    def test_authorisation_gate(self):
+        cfg = good_cfg(); cfg.authorised = False
+        self.assertEqual(d.check_regulatory(cfg)[0].status, d.FAIL)
+        cfg.authorised = True
+        self.assertEqual(d.check_regulatory(cfg)[0].status, d.WARN)
+
+    def test_nat_missing(self):
+        r = d.check_nat(FakeHost({"/proc/sys/net/ipv4/ip_forward": "0\n"}), good_cfg())
+        self.assertEqual([x.status for x in r[:2]], [d.FAIL, d.FAIL])
+
+
+class Cli(unittest.TestCase):
+    def test_up_dry_run(self):
+        host = FakeHost({"/etc/open5gs/amf.yaml": "mcc: 999\nmnc: 70\ntac: 1\n"},
+                        {("ip", "route", "get", "1.1.1.1"): Proc(0, "1.1.1.1 via 10.0.0.1 dev eth0 src 10.0.0.2")},
+                        tools=["open5gs-dbctl"])
+        self.assertEqual(main(["up", "-c", EXAMPLE, "--dry-run"], host=host), 0)
+
+    def test_nat_dry_run(self):
+        host = FakeHost(cmds={("ip", "route", "get", "1.1.1.1"): Proc(0, "1.1.1.1 dev wlan0")})
+        self.assertEqual(main(["nat", "-c", EXAMPLE, "--dry-run"], host=host), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
