@@ -27,6 +27,7 @@ Use `--dry-run` to print every privileged command without running it.
 | `provision` | adds each `[[sim]]` to the Open5GS database with `open5gs-dbctl` (IMSI, Ki, OPc, APN) |
 | `nat` | enables IP forwarding, creates `ogstun` if missing, adds MASQUERADE and FORWARD rules for the UE subnet |
 | `trace` | reads the gNB log (and optional Open5GS logs) and prints how far a phone attach got, the likely cause where it stopped, known failure signatures, and possible unsupported spec features. `--json out.json` writes a machine-readable report |
+| `selftest` | hardware-free test: renders ZMQ configs, starts the gNB and srsUE (from srsRAN_4G) against local Open5GS, waits, then runs `trace`. Exits 1 if the attach did not complete |
 | `up` | all of the above in order, runs the doctor, then starts `gnb` (refuses if any check fails) |
 
 ## Attach tracer

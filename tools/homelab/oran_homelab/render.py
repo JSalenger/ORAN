@@ -12,13 +12,19 @@ def effective_arfcn(cfg: Config) -> int:
     return cfg.dl_arfcn if cfg.dl_arfcn is not None else BANDS[cfg.band].default_arfcn
 
 
-def render_gnb(cfg: Config) -> str:
+def render_gnb(cfg: Config, zmq: bool = False) -> str:
     band = BANDS[cfg.band]
-    ru = [
-        "  device_driver: uhd",
-        "  device_args: type=b200,num_recv_frames=64,num_send_frames=64",
-    ]
-    if cfg.clock != "internal":
+    if zmq:
+        ru = [
+            "  device_driver: zmq",
+            f"  device_args: tx_port=tcp://127.0.0.1:2000,rx_port=tcp://127.0.0.1:2001,base_srate={SRATE_MHZ[cfg.bandwidth_mhz]}e6",
+        ]
+    else:
+        ru = [
+            "  device_driver: uhd",
+            "  device_args: type=b200,num_recv_frames=64,num_send_frames=64",
+        ]
+    if cfg.clock != "internal" and not zmq:
         ru += [f"  clock: {cfg.clock}", f"  sync: {cfg.clock}"]
     ru += [
         f"  srate: {SRATE_MHZ[cfg.bandwidth_mhz]}",
@@ -51,7 +57,23 @@ cell_cfg:
   tac: {cfg.tac}
   pci: {cfg.pci}
 """
-    if cfg.clock == "internal":
+    if zmq:
+        # srsUE has limited PDCCH capabilities, same settings as OCUDU's srsUE example config.
+        out += """  pdcch:
+    dedicated:
+      ss2_type: common
+      dci_format_0_1_and_1_1: false
+    common:
+      ss0_index: 0
+      coreset0_index: 12
+  prach:
+    prach_config_index: 1
+  pdsch:
+    mcs_table: qam64
+  pusch:
+    mcs_table: qam64
+"""
+    if cfg.clock == "internal" and not zmq:
         out += """
 # The B210's internal clock is a TCXO and may introduce carrier frequency offset: compensate for it.
 expert_phy:
@@ -92,3 +114,52 @@ def patch_open5gs(files: dict[str, str], cfg: Config) -> dict[str, str]:
 
 # Only these stock files carry the PLMN/TAC.
 OPEN5GS_FILES = ("amf.yaml", "nrf.yaml")
+
+
+def render_srsue(cfg: Config) -> str:
+    """srsUE (srsRAN_4G) 5G SA config for the ZMQ virtual radio, using the first SIM."""
+    sim = cfg.sims[0]
+    return f"""[rf]
+freq_offset = 0
+tx_gain = 50
+rx_gain = 40
+srate = {SRATE_MHZ[cfg.bandwidth_mhz]}e6
+nof_antennas = 1
+device_name = zmq
+device_args = tx_port=tcp://127.0.0.1:2001,rx_port=tcp://127.0.0.1:2000,base_srate={SRATE_MHZ[cfg.bandwidth_mhz]}e6
+
+[rat.eutra]
+nof_carriers = 0
+
+[rat.nr]
+bands = {cfg.band}
+nof_carriers = 1
+max_nof_prb = {int(cfg.bandwidth_mhz * 5)}
+nof_prb = {int(cfg.bandwidth_mhz * 5)}
+
+[pcap]
+enable = none
+
+[log]
+all_level = warning
+filename = /tmp/ue.log
+
+[usim]
+mode = soft
+algo = milenage
+opc  = {sim.opc}
+k    = {sim.key}
+imsi = {sim.imsi}
+imei = 353490069873319
+
+[nas]
+apn = {sim.apn}
+apn_protocol = ipv4
+
+[gw]
+netns = ue1
+ip_devname = tun_srsue
+ip_netmask = 255.255.255.0
+
+[general]
+"""

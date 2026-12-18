@@ -8,7 +8,7 @@ import sys
 
 from . import doctor as doc
 from .config import Config, load, validate
-from .render import OPEN5GS_FILES, patch_open5gs, render_gnb
+from .render import OPEN5GS_FILES, patch_open5gs, render_gnb, render_srsue
 from . import trace as tr
 from .system import Host
 
@@ -149,7 +149,41 @@ def cmd_trace(args, cfg, ctx) -> int:
     return 0 if rep.complete else 1
 
 
-COMMANDS = {"trace": cmd_trace, "doctor": cmd_doctor, "render": cmd_render, "install-core": cmd_install_core,
+def cmd_selftest(args, cfg, ctx) -> int:
+    """Hardware-free attach test: gNB + srsUE over ZMQ against the local Open5GS, then trace the log."""
+    import subprocess
+    import time
+    if not cfg.sims:
+        print("selftest needs a [[sim]] entry", file=sys.stderr)
+        return 2
+    for tool in (cfg.gnb_binary, "srsue"):
+        if not ctx.host.which(tool):
+            print(f"{tool} not found on PATH (srsue comes from srsRAN_4G, build it with ZMQ support).", file=sys.stderr)
+            return 2
+    os.makedirs(OUT_DIR, exist_ok=True)
+    gnb_yml, ue_conf = os.path.join(OUT_DIR, "gnb-zmq.yml"), os.path.join(OUT_DIR, "ue-zmq.conf")
+    open(gnb_yml, "w").write(render_gnb(cfg, zmq=True))
+    open(ue_conf, "w").write(render_srsue(cfg))
+    for step in (cmd_apply_core, cmd_provision):
+        if step(args, cfg, ctx):
+            return 1
+    if ctx.dry:
+        return 0
+    open("/tmp/gnb.log", "w").close()
+    gnb = subprocess.Popen(["sudo", cfg.gnb_binary, "-c", gnb_yml], stdout=subprocess.DEVNULL)
+    try:
+        time.sleep(5)
+        ue = subprocess.Popen(["sudo", "srsue", ue_conf], stdout=subprocess.DEVNULL)
+        try:
+            time.sleep(args.timeout)
+        finally:
+            ue.terminate()
+    finally:
+        gnb.terminate()
+    return cmd_trace(args, cfg, ctx)
+
+
+COMMANDS = {"selftest": cmd_selftest, "trace": cmd_trace, "doctor": cmd_doctor, "render": cmd_render, "install-core": cmd_install_core,
             "apply-core": cmd_apply_core, "provision": cmd_provision, "nat": cmd_nat, "up": cmd_up}
 
 
@@ -160,6 +194,7 @@ def main(argv=None, host=None) -> int:
     p.add_argument("--gnb-log", default="/tmp/gnb.log", help="trace: gNB log file")
     p.add_argument("--core-log", action="append", default=[], help="trace: extra core log, e.g. /var/log/open5gs/amf.log (repeatable)")
     p.add_argument("--json", help="trace: also write the machine-readable report here")
+    p.add_argument("--timeout", type=int, default=40, help="selftest: seconds to wait for the attach")
     p.add_argument("--dry-run", action="store_true", help="print the privileged commands instead of running them")
     args = p.parse_args(argv)
     try:

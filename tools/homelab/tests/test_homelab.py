@@ -163,3 +163,19 @@ class Trace(unittest.TestCase):
     def test_cli(self):
         host = FakeHost({"/tmp/gnb.log": "Rx PDU: NGSetupResponse\n"})
         self.assertEqual(main(["trace", "-c", EXAMPLE], host=host), 1)
+
+
+class Zmq(unittest.TestCase):
+    def test_zmq_gnb_and_ue(self):
+        from oran_homelab.render import render_srsue
+        y = render_gnb(good_cfg(), zmq=True)
+        self.assertIn("device_driver: zmq", y)
+        self.assertIn("coreset0_index: 12", y)
+        self.assertNotIn("uhd", y)
+        ue = render_srsue(good_cfg())
+        self.assertIn("imsi = 001010000000001", ue)
+        self.assertIn("bands = 3", ue)
+
+    def test_selftest_dry_run(self):
+        host = FakeHost({"/etc/open5gs/amf.yaml": "mcc: 001\n"}, tools=["gnb", "srsue", "open5gs-dbctl"])
+        self.assertEqual(main(["selftest", "-c", EXAMPLE, "--dry-run"], host=host), 0)
