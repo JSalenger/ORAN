@@ -230,3 +230,9 @@ class RealLogs(unittest.TestCase):
         from oran_homelab import trace as t
         line = "2026-12-19T06:47:53.393074 [ASN1   ] [E] [    0] Decoding Failed (5GS tracking area identity list): Length (19) does not equal expected length 7"
         self.assertIn("ue_nas_decode_failed", t.analyse([line]).signatures)
+
+    def test_full_attach_is_complete(self):
+        from oran_homelab import trace as t
+        r = t.analyse(self.fixture("gnb_attach_ok.log") + self.fixture("core_attach_ok.log"))
+        self.assertTrue(r.complete, r.stopped_before)
+        self.assertNotIn("sctp_failed", r.signatures)
