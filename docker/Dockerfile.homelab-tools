@@ -1,0 +1,17 @@
+# oran_homelab tools in a small image. No hardware access needed for `render`; `doctor` and `trace`
+# report on whatever the container can see, so run those on the host or with the devices passed through.
+FROM python:3.12-slim
+
+ENV PYTHONUNBUFFERED=1 \
+    HOME=/out
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends iproute2 usbutils \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /out && chmod 777 /out
+
+WORKDIR /opt/oran/tools/homelab
+COPY tools/homelab/ /opt/oran/tools/homelab/
+
+# Config goes in /config/homelab.toml; rendered files land in /out/.oran-homelab/.
+ENTRYPOINT ["python3", "-m", "oran_homelab", "-c", "/config/homelab.toml"]
+CMD ["render"]
