@@ -5,6 +5,7 @@ import random
 import re
 import signal
 import subprocess
+import sys
 import time
 from typing import Any
 
@@ -61,6 +62,9 @@ class ProcessBackend(Backend):
       [ue]  cmd = [...]  with {ue} {imsi} {logfile} {conf} placeholders; attach_ok = regex; attach_timeout_s;
             detach_signal = "SIGINT"; detach_timeout_s; confs optional per-UE config template path `conf_template`
       [traffic] cmd = [...] with {ue}; mbps_regex = "([0-9.]+) Mbits/sec"
+      [broker] (optional) starts oran_soak/zmq_broker.py before the stack so several srsUEs share one gNB over ZMQ:
+            ues (number of UE slots), gnb_tx, gnb_rx, ue_rx_base, ue_tx_base, pathloss_db (number or list),
+            sample_rate, block_samples, realtime; UE configs/cmds get {ue_rx_port} and {ue_tx_port} (broker defaults 2100+ue / 2200+ue)
     """
 
     def __init__(self, sc: dict):
@@ -70,6 +74,8 @@ class ProcessBackend(Backend):
         self.ues: dict[Any, Any] = {}
         self.tails: dict[str, Any] = {}
         self.reported: set[Any] = set()
+        self._rx_base = sc.get("broker", {}).get("ue_rx_base", 2100)
+        self._tx_base = sc.get("broker", {}).get("ue_tx_base", 2200)
 
     def _spawn(self, name, cmd, log):
         f = open(log, "w")
@@ -77,8 +83,24 @@ class ProcessBackend(Backend):
         self.tails.setdefault(name, Tail(log))
         return p
 
+    def _broker_cmd(self) -> list[str]:
+        b = self.sc["broker"]
+        cmd = [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "zmq_broker.py"), "--ues", str(b["ues"]),
+               "--ue-rx-base", str(self._rx_base), "--ue-tx-base", str(self._tx_base)]
+        pl = b.get("pathloss_db", 0)
+        cmd += ["--pathloss-db", ",".join(str(x) for x in pl) if isinstance(pl, list) else str(pl)]
+        for key, flag in (("gnb_tx", "--gnb-tx"), ("gnb_rx", "--gnb-rx"), ("sample_rate", "--sample-rate"), ("block_samples", "--block-samples")):
+            if key in b:
+                cmd += [flag, str(b[key])]
+        if b.get("realtime"):
+            cmd.append("--realtime")
+        return cmd
+
     def start_stack(self):
-        for s in self.sc.get("stack", []):
+        stack = list(self.sc.get("stack", []))
+        if "broker" in self.sc:
+            stack.insert(0, {"name": "broker", "cmd": self._broker_cmd(), "ready": "broker: up", "ready_timeout_s": 20})
+        for s in stack:
             log = os.path.join(self.dir, f"{s['name']}.log")
             p = self._spawn(s["name"], s["cmd"], log)
             self.stack[s["name"]] = p
@@ -106,13 +128,15 @@ class ProcessBackend(Backend):
     def _fmt(self, cmd, ue):
         ue_c = self.sc["ue"]
         return [c.format(ue=ue, imsi=ue_c.get("imsi_base", 1010123456000) + ue, logfile=os.path.join(self.dir, f"ue{ue}.log"),
-                         conf=os.path.join(self.dir, f"ue{ue}.conf"), ue_ip=f"10.45.0.{ue + 2}") for c in cmd]
+                         conf=os.path.join(self.dir, f"ue{ue}.conf"), ue_ip=f"10.45.0.{ue + 2}",
+                         ue_rx_port=self._rx_base + ue, ue_tx_port=self._tx_base + ue) for c in cmd]
 
     def ue_attach(self, ue):
         c = self.sc["ue"]
         if tpl := c.get("conf_template"):
             with open(tpl) as f, open(os.path.join(self.dir, f"ue{ue}.conf"), "w") as o:
-                o.write(f.read().format(ue=ue, imsi=c.get("imsi_base", 1010123456000) + ue))
+                o.write(f.read().format(ue=ue, imsi=c.get("imsi_base", 1010123456000) + ue,
+                                        ue_rx_port=self._rx_base + ue, ue_tx_port=self._tx_base + ue))
         log = os.path.join(self.dir, f"ue{ue}.log")
         p = self._spawn(f"ue{ue}", self._fmt(c["cmd"], ue), log)
         self.ues[ue] = p
