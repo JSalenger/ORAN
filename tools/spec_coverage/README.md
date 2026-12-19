@@ -20,6 +20,7 @@ coverage, `--seed ''` to skip the cross-check.
 | Area | Spec | Item list comes from | "Used" evidence |
 |---|---|---|---|
 | RRC messages and SIBs | TS 38.331 | choice members of the generated `rrc_nr` ASN.1 headers | the struct type, `set_<name>` or `types::<name>` in hand-written code that includes the RRC ASN.1 |
+| NGAP/F1AP/E1AP/XnAP/NRPPa IEs | TS 38.413 / 38.473 / ... | every `*_ies_container` struct (one per message or `*_transfer` blob), nested items walked to depth 3 | the IE name in a production file that also names the message. A name found only elsewhere in the protocol counts but is marked `weak` in the JSON note |
 | RRC IEs (fields) | TS 38.331 | data members of selected structs (SIB1, MIB, cell group config, ...), walked to `--field-depth` | the field name in code that includes the RRC ASN.1 |
 | NGAP, F1AP, E1AP, XnAP, NRPPa | TS 38.413 / 38.473 / 38.463 / 38.423 / 38.455 | initiating, successful and unsuccessful outcome members | same as RRC messages |
 | MAC control elements | TS 38.321 | `catalog/mac.json` (hand-curated LCID tables) | qualified enumerators such as `lcid_dl_sch_t::TA_CMD` or name patterns in MAC/scheduler code |
@@ -28,7 +29,18 @@ coverage, `--seed ''` to skip the cross-check.
 Statuses: `implemented`, `test_only`, `packed_unused` (codec exists, nothing uses it), `missing` (not even a definition),
 `out_of_scope`.
 
+## Diffing two scans
+
+```sh
+python3 -m spec_coverage diff old.json new.json --report diff.md [--json diff.json] [--fail-on-regression]
+```
+
+Lists items whose status improved or regressed, items added or removed by a spec/codec update, and per-area count changes.
+`--fail-on-regression` exits 1 if anything got worse, which is useful as a CI gate between two commits.
+
 ## Limits you should know about
+
+- IE status says an IE name is referenced, not whether OCUDU fills it (encodes) or reads it (decodes). Check the call site.
 
 - It is a **name-based text heuristic**. It finds where to look; it cannot tell whether a code path is reachable, correct
   or interoperable. Only bench tests prove that.

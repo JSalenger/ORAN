@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 from . import __version__
+from .diff import diff_scans, load, render_diff
 from .report import render, summary
 from .scan import CATALOG_DIR, run_scan
 from .seed import cross_check
@@ -30,7 +31,31 @@ def main(argv: list[str] | None = None) -> int:
     sc.add_argument("--no-ie", action="store_true", help="skip IE-level (field) coverage; smaller JSON")
     sc.add_argument("--fail-under", type=float, metavar="PCT",
                     help="exit 1 if RRC+NGAP+F1AP message implemented%% is below PCT (CI gate)")
+    df = sub.add_parser("diff", help="compare two scan JSON files")
+    df.add_argument("old", type=Path)
+    df.add_argument("new", type=Path)
+    df.add_argument("--report", type=Path, help="write the Markdown diff here (default: stdout)")
+    df.add_argument("--json", type=Path, help="write the machine-readable diff here")
+    df.add_argument("--max-list", type=int, default=60, help="rows per section in the Markdown (default 60)")
+    df.add_argument("--fail-on-regression", action="store_true", help="exit 1 if any item got worse")
     args = ap.parse_args(argv)
+
+    if args.cmd == "diff":
+        for p in (args.old, args.new):
+            if not p.is_file():
+                print(f"error: {p} is not a file", file=sys.stderr)
+                return 2
+        d = diff_scans(load(args.old), load(args.new))
+        md = render_diff(d, args.max_list)
+        if args.json:
+            args.json.parent.mkdir(parents=True, exist_ok=True)
+            args.json.write_text(json.dumps(d, indent=1) + "\n")
+        if args.report:
+            args.report.parent.mkdir(parents=True, exist_ok=True)
+            args.report.write_text(md)
+        else:
+            sys.stdout.write(md)
+        return 1 if args.fail_on_regression and d["regressed"] else 0
 
     if not (args.root / "include").is_dir():
         print(f"error: {args.root} does not look like a RAN checkout (no include/)", file=sys.stderr)

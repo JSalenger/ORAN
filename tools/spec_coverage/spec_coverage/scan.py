@@ -37,11 +37,14 @@ class Asn1Dir:
     def __init__(self, root: Path, rel_dir: str):
         self.texts: dict[str, str] = {}
         self.types: dict[str, str] = {}  # top-level struct name -> body
+        self.aliases: dict[str, str] = {}  # `using X = rhs;` -> rhs
         d = root / rel_dir
         if d.is_dir():
             for p in sorted(d.glob("*.h")):
                 t = cpp.strip_comments(p.read_text(errors="replace"))
                 self.texts[p.name] = t
+                for m in re.finditer(r"^using\s+(\w+)\s*=\s*([^;]+);", t, re.M):
+                    self.aliases.setdefault(m.group(1), " ".join(m.group(2).split()))
                 for name, body in cpp.top_level_structs(t):
                     self.types.setdefault(name, body)
 
@@ -98,13 +101,17 @@ def scan_asn1_protocol(key: str, cfg: dict, root: Path, index: SourceIndex) -> t
 
 # ---------------------------------------------------------------- IE-level
 
-def _resolve_struct(asn1: Asn1Dir, typ: str, parent_body: str) -> str | None:
-    t = re.sub(r"\b(?:dyn_array|copy_ptr|bounded_array|std::array|ext_array)\b|<|>|,|\d+", " ", typ).split()
+def _resolve_struct(asn1: Asn1Dir, typ: str, parent_body: str, hops: int = 3) -> str | None:
+    t = re.sub(r"\b(?:dyn_array|copy_ptr|bounded_array|std::array|ext_array|dyn_seq_of)\b|<|>|,|\d+", " ", typ).split()
     for tok in t:
         if re.fullmatch(r"\w+_s_?", tok):
             body = asn1.types.get(tok)
             if body is None and tok.endswith("_"):
                 body = cpp.find_struct_body(parent_body, tok)
+            if body is not None:
+                return body
+        if hops > 0 and tok in asn1.aliases:  # list typedefs such as `foo_list_l = dyn_array<foo_item_s>`
+            body = _resolve_struct(asn1, asn1.aliases[tok], parent_body, hops - 1)
             if body is not None:
                 return body
     return None
@@ -139,6 +146,67 @@ def scan_fields(key: str, cfg: dict, asn1: Asn1Dir, index: SourceIndex, max_dept
         if body is None:
             continue
         walk(root_name[:-2] if root_name.endswith("_s") else root_name, root_name, body, 1, (root_name,))
+    return items
+
+
+IE_SKIP = {"ie_exts", "ext", "ext_present"}
+CONTAINER_SUFFIX = "_ies_container"
+
+
+def scan_pdu_ies(key: str, cfg: dict, asn1: Asn1Dir, index: SourceIndex, max_depth: int) -> list[Item]:
+    """IE-level walk of NGAP/F1AP/E1AP/XnAP/NRPPa procedure containers.
+
+    Every `<proc>_ies_container` struct lists the protocol IEs of one message (or of one
+    `*_transfer` blob). An IE counts as *implemented* when its name appears in a production file that
+    also names the message (or its container), the strong evidence. If it only appears in some other file
+    that includes the same ASN.1 namespace, it is still `implemented` but flagged `weak` in the note, because
+    short IE names such as `ran_ue_ngap_id` are shared by many structs.
+    """
+    items: list[Item] = []
+    ns, spec = cfg["ns"], cfg["spec"]
+    anchors: dict[str, list[str]] = {}
+    for alias, rhs in asn1.aliases.items():
+        m = re.fullmatch(r"elementary_procedure_option<(\w+)>", rhs)
+        if m:
+            anchors.setdefault(m.group(1), []).append(alias)
+
+    def anchor_files(container: str) -> set[str]:
+        files: set[str] = set()
+        for sym in anchors.get(container, []) + [container]:
+            u = index.usage_in_protocol(sym, ns)
+            files |= u.src | u.tests
+        return files
+
+    def walk(path: str, root_name: str, body: str, depth: int, seen: tuple[str, ...], strong: set[str]):
+        fields = cpp.struct_fields(body)
+        names = {n for n, _ in fields}
+        for name, typ in fields:
+            if name in IE_SKIP or (name.endswith("_present") and name[: -len("_present")] in names):
+                continue
+            optional = (name + "_present") in names
+            u = index.usage_in_protocol(name, ns)
+            u2 = index.usage_in_protocol(name + "_present", ns)
+            u = Usage(u.src | u2.src, u.tests | u2.tests)
+            hit = (u.src | u.tests) & strong
+            s = Usage(u.src & strong, u.tests & strong) if hit else u
+            note = ["optional"] if optional else []
+            if not hit and (u.src or u.tests):
+                note.append("weak: name only found outside files that use this message")
+            it = Item(id=f"{key}.ie.{path}.{name}", protocol=key, spec=spec, name=f"{path}.{name}",
+                      kind="ie", status=classify(s, True), group=root_name, symbol=name, note=", ".join(note))
+            items.append(_fill(it, s))
+            if depth < max_depth:
+                sub = _resolve_struct(asn1, typ, body)
+                tkey = re.sub(r"\W", "", typ)
+                if sub is not None and tkey not in seen:
+                    walk(f"{path}.{name}", root_name, sub, depth + 1, seen + (tkey,), strong)
+
+    for cname, body in asn1.types.items():
+        if not cname.endswith(CONTAINER_SUFFIX):
+            continue
+        root = (anchors.get(cname) or [cname[: -len(CONTAINER_SUFFIX)]])[0]
+        root = re.sub(r"_s$", "", root)
+        walk(root, root, body, 1, (cname,), anchor_files(cname))
     return items
 
 
@@ -216,6 +284,8 @@ def run_scan(root: Path, protocols: list[str] | None = None, field_depth: int = 
         items += msgs
         if cfg.get("field_roots"):
             items += scan_fields(key, cfg, asn1, index, field_depth)
+        elif field_depth > 0 and "pdu_header" in cfg:
+            items += scan_pdu_ies(key, cfg, asn1, index, min(field_depth, 3))
     if not protocols or "mac" in protocols:
         items += scan_catalog(CATALOG_DIR / "mac.json", "mac", "mac_ce", index, MISSING)
     if not protocols or "nas" in protocols:
