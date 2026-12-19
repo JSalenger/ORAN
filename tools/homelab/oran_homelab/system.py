@@ -4,6 +4,7 @@ import glob
 import os
 import shutil
 import subprocess
+import tempfile
 from dataclasses import dataclass
 
 
@@ -38,3 +39,10 @@ class Host:
 
     def exists(self, path: str) -> bool:
         return os.path.exists(path)
+
+    def write_temp(self, text: str, suffix: str = ".yml") -> str:
+        """Writes text to a private temporary file and returns its path. The caller does not need to delete it."""
+        fd, path = tempfile.mkstemp(prefix="oran-homelab-", suffix=suffix)
+        with os.fdopen(fd, "w") as f:
+            f.write(text)
+        return path

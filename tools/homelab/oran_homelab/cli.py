@@ -39,6 +39,12 @@ def cmd_doctor(args, cfg, ctx) -> int:
     return 1 if any(r.status == doc.FAIL for r in results) else 0
 
 
+def cmd_check_config(args, cfg, ctx) -> int:
+    results = doc.check_config(cfg) + doc.check_gnb_config(ctx.host, cfg)
+    print(doc.format_results(results))
+    return 1 if any(r.status == doc.FAIL for r in results) else 0
+
+
 def cmd_render(args, cfg, ctx) -> int:
     os.makedirs(OUT_DIR, exist_ok=True)
     path = os.path.join(OUT_DIR, "gnb.yml")
@@ -183,7 +189,7 @@ def cmd_selftest(args, cfg, ctx) -> int:
     return cmd_trace(args, cfg, ctx)
 
 
-COMMANDS = {"selftest": cmd_selftest, "trace": cmd_trace, "doctor": cmd_doctor, "render": cmd_render, "install-core": cmd_install_core,
+COMMANDS = {"check-config": cmd_check_config, "selftest": cmd_selftest, "trace": cmd_trace, "doctor": cmd_doctor, "render": cmd_render, "install-core": cmd_install_core,
             "apply-core": cmd_apply_core, "provision": cmd_provision, "nat": cmd_nat, "up": cmd_up}
 
 

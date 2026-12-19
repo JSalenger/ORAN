@@ -1,11 +1,12 @@
 """Setup doctor: checks everything around the gNB that makes B210 first-use painful."""
 
+import json
 import re
 from dataclasses import dataclass
 
 from .bands import BANDS, SRATE_MHZ, arfcn_to_mhz, regime_for
 from .config import Config, validate
-from .render import effective_arfcn
+from .render import effective_arfcn, render_gnb
 
 PASS, WARN, FAIL, INFO = "PASS", "WARN", "FAIL", "INFO"
 
@@ -122,6 +123,68 @@ def check_config(cfg: Config) -> list[Result]:
     return res
 
 
+# gNB validation messages and what they mean for a B210 user: (regular expression, explanation, fix).
+GNB_MESSAGES = [
+    (r"Invalid DL ARFCN=(\d+) for band (\d+)\. Cause: ([^\n]*)",
+     "The gNB rejects dl_arfcn {0} for band n{1}. {2}",
+     "Pick a dl_arfcn that the band allows, for example the one in homelab.example.toml."),
+    (r"(?i)channel bandwidth",
+     "The channel bandwidth is not supported for this band and subcarrier spacing.",
+     "Pick a bandwidth the band allows (for example 10 or 20 MHz) in homelab.toml."),
+    (r"\bSSB\b",
+     "The gNB cannot place the synchronisation signal (SSB) for this frequency and subcarrier spacing.",
+     "Change dl_arfcn or the bandwidth so an SSB position exists inside the channel."),
+    (r"\bPRACH\b",
+     "The random access (PRACH) settings are not valid for this band and duplex mode.",
+     "Remove custom PRACH settings from the gNB config and let the gNB derive them."),
+    (r"\b(PLMN|TAC)\b",
+     "The PLMN or tracking area code is not accepted by the gNB.",
+     "Check site.plmn and site.tac in homelab.toml (PLMN is 5 or 6 digits, TAC is 1 to 16777215)."),
+]
+
+
+def explain_gnb_error(output: str) -> tuple[str, str]:
+    """Turns the gNB validation output into a plain-language message and a fix."""
+    for pattern, msg, fix in GNB_MESSAGES:
+        m = re.search(pattern, output)
+        if m:
+            return msg.format(*m.groups()), fix
+    lines = [ln.strip() for ln in output.splitlines() if ln.strip() and not ln.startswith("--==")]
+    detail = " ".join(lines[-3:]) if lines else "no output"
+    return f"The gNB rejected the generated configuration: {detail}", "Run `oran-homelab render` and `gnb --check_config -c ~/.oran-homelab/gnb.yml` to see the full message."
+
+
+def check_gnb_config(h, cfg: Config) -> list[Result]:
+    """Runs `gnb --check_config` on the rendered configuration and reports the outcome in plain language."""
+    if validate(cfg):
+        return []  # check_config already reports these.
+    if not h.which(cfg.gnb_binary):
+        return [Result(WARN, "gNB config check", f"{cfg.gnb_binary} not found, so the rendered gNB config was not validated.",
+                       "Build OCUDU (see docs/homelab.md) or set gnb_binary in homelab.toml.")]
+    path = h.write_temp(render_gnb(cfg))
+    proc = h.run([cfg.gnb_binary, "--check_config", "-c", path], timeout=60)
+    if "--check_config" in proc.out and "not expected" in proc.out:
+        return [Result(WARN, "gNB config check", "this gnb is too old to have --check_config, so the rendered config was not validated.",
+                       "Rebuild gnb from the JSalenger/ocudu fork (pull request \"Add gnb --check_config validation-only mode\").")]
+    if proc.rc != 0:
+        msg, fix = explain_gnb_error(proc.out)
+        return [Result(FAIL, "gNB config check", msg, fix)]
+    m = re.search(r"config_summary:\s*(\{.*\})", proc.out)
+    if not m:
+        return [Result(WARN, "gNB config check", "gnb accepted the config but printed no summary.")]
+    try:
+        cell = json.loads(m.group(1))["cells"][0]
+    except (ValueError, KeyError, IndexError):
+        return [Result(WARN, "gNB config check", "gnb accepted the config but the summary could not be read.")]
+    res = [Result(PASS, "gNB config check",
+                  f"gnb accepts the config: DL ARFCN {cell.get('dl_arfcn')}, SSB ARFCN {cell.get('ssb_arfcn')}, "
+                  f"CORESET0 index {cell.get('coreset0_index')}, PRACH config index {cell.get('prach_config_index')}.")]
+    if cell.get("dl_arfcn") != effective_arfcn(cfg):
+        res.append(Result(WARN, "gNB config check", f"gnb uses DL ARFCN {cell.get('dl_arfcn')} but homelab.toml implies {effective_arfcn(cfg)}.",
+                          "Run `oran-homelab render` again and use that file."))
+    return res
+
+
 def check_regulatory(cfg: Config) -> list[Result]:
     regime = regime_for(cfg.country) if cfg.country else None
     if regime is None:
@@ -184,7 +247,7 @@ def check_nat(h, cfg: Config) -> list[Result]:
 def run_all(h, cfg: Config) -> list[Result]:
     out: list[Result] = []
     for part in (check_uhd(h), check_usb(h), check_udev(h), check_cpu(h), check_clock_sync(h), check_config(cfg),
-                 check_regulatory(cfg), check_core(h, cfg), check_nat(h, cfg)):
+                 check_gnb_config(h, cfg), check_regulatory(cfg), check_core(h, cfg), check_nat(h, cfg)):
         out += part
     return out
 

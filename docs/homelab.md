@@ -20,7 +20,7 @@ Use `--dry-run` to print every privileged command without running it.
 
 | Command | What it does |
 |---|---|
-| `doctor` | UHD and FPGA images, B210 on USB 3, udev rules, CPU governor, band/ARFCN/gain sanity, regulatory gate, Open5GS services, PLMN/TAC match, IP forwarding, NAT |
+| `doctor` | UHD and FPGA images, B210 on USB 3, udev rules, CPU governor, band/ARFCN/gain sanity, the rendered gNB config validated by `gnb --check_config`, regulatory gate, Open5GS services, PLMN/TAC match, IP forwarding, NAT |
 | `render` | writes `~/.oran-homelab/gnb.yml` for OCUDU from `homelab.toml` |
 | `install-core` | installs Open5GS from `ppa:open5gs/latest` |
 | `apply-core` | sets PLMN/TAC in `/etc/open5gs/amf.yaml` and `nrf.yaml` (backs up as `.oran-bak`) and restarts them |
@@ -28,6 +28,7 @@ Use `--dry-run` to print every privileged command without running it.
 | `nat` | enables IP forwarding, creates `ogstun` if missing, adds MASQUERADE and FORWARD rules for the UE subnet |
 | `trace` | reads the gNB log (and optional Open5GS logs) and prints how far a phone attach got, the likely cause where it stopped, known failure signatures, and possible unsupported spec features. `--json out.json` writes a machine-readable report |
 | `selftest` | hardware-free test: renders ZMQ configs, starts the gNB and srsUE (from srsRAN_4G) against local Open5GS, waits, then runs `trace`. Exits 1 if the attach did not complete |
+| `check-config` | renders the gNB config and has `gnb --check_config` validate it without opening the radio, then explains any rejection in plain language (needs a `gnb` built from the JSalenger/ocudu fork) |
 | `up` | all of the above in order, runs the doctor, then starts `gnb` (refuses if any check fails) |
 
 ## Attach tracer
