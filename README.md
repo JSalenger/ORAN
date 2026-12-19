@@ -2,56 +2,41 @@
 
 Open source 5G software: an O-RAN aligned gNB split into a **Central Unit (CU)** and a **Distributed Unit (DU)**.
 
-> Status: early skeleton. Nothing here is usable on air yet.
+> Status: early. This repo holds specs, tooling and diagnostics. The gNB code itself is a fork of OCUDU, see [two-repo layout](docs/repo-layout.md).
 
 ## Goals
 
-- Build a standards based 5G NR gNB split per 3GPP TS 38.401 (option 2, F1 interface) and the O-RAN architecture.
-- **CU-CP**: RRC, PDCP-C, NGAP towards the 5G core (AMF), F1AP towards the DU, E1AP towards the CU-UP.
-- **CU-UP**: SDAP, PDCP-U, GTP-U (N3 towards the UPF, F1-U towards the DU).
-- **DU**: RLC, MAC and scheduler, High-PHY, with the O-RAN 7.2x fronthaul (eCPRI, C/U/S/M-plane) to a Radio Unit.
-- O-RAN interfaces where they fit: E2 to a Near-RT RIC, O1 for management.
-- Clean, testable, modular code that runs on commodity x86 and ARM Linux servers.
+- Reliable 3GPP spec coverage in an open source 5G gNB (CU/DU split per TS 38.401, F1 interface), with the gaps tracked in the open.
+- Easy setup so people can run 5G in a homelab: plug in an SDR such as a USRP B210, run one command, attach a phone.
+- Diagnostics that show what is missing and where the RAN fails, which later double as the test oracle for automated work.
+- Long term: a supportable private 5G RAN for labs and campuses.
 
 ## Non-goals (for now)
 
-- Our own 5G core. Use an existing open source core (for example Open5GS or free5GC) for testing.
+- Our own 5G core. Use an existing open source core (for example Open5GS or free5GC).
 - LTE / 4G, NB-IoT and non-terrestrial networks.
-- Hardware acceleration offload beyond well-defined plug-in points.
 
 ## Repository layout
 
 ```
-apps/        Executables: oran-cu, oran-du
-lib/         Libraries, one directory per component (common, later f1ap, rrc, pdcp, rlc, mac, ...)
-tests/       Unit tests (GoogleTest), mirroring lib/
-cmake/       Shared CMake helpers
-docs/        Design notes
+tools/       Python tools: homelab (setup doctor), soak, spec_coverage
+docs/        Specs, reports and design notes (see docs/repo-layout.md)
 ```
 
-## Building
+The C++ gNB lives in [JSalenger/ocudu](https://github.com/JSalenger/ocudu).
 
-Requirements: a C++20 compiler (GCC 11+ or Clang 14+), CMake 3.22+, Ninja (recommended).
+## Checks
+
+Python 3.10+, standard library only for the tools. CI runs each tool's unit tests, `ruff` and `mypy` (see `pyproject.toml`).
 
 ```sh
-cmake --preset release
-cmake --build --preset release
-ctest --preset release
+cd tools/<tool> && python3 -m unittest discover -s tests
+ruff check tools
 ```
-
-Other presets: `debug`, and `asan` (AddressSanitizer + UBSan). Without presets:
-
-```sh
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build
-ctest --test-dir build --output-on-failure
-```
-
-GoogleTest is downloaded at configure time. Set `-DORAN_BUILD_TESTS=OFF` to skip it.
 
 ## Contributing
 
-Issues and pull requests are welcome. Please run `clang-format` on changed files and keep `ctest` green.
+Issues and pull requests are welcome. Please keep the tool tests and `ruff` green.
 
 ## License
 
