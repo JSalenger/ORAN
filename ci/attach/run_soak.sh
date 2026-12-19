@@ -101,6 +101,7 @@ max_up_s = 90
 min_down_s = 5
 max_down_s = 15
 ramp_s = 20
+stagger_s = 25
 TOML
 for i in $(seq 0 $((UES - 1))); do ip netns add ue$i 2>/dev/null || true; done
 cd /soak

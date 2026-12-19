@@ -172,6 +172,8 @@ class Broker:
                 start, buf = self.dl_total, bytes((self.dl_block_samples or self.block_samples or 1920) * SAMPLE_BYTES)
             if ue.d0 is None:
                 ue.d0 = start
+                self.log(f"broker: ue{i} time 0 = gNB sample {start} (downlink at {self.dl_total}, uplink at {self.ul_total}, "
+                         f"lead {(self.dl_total - self.ul_total) / max(self.dl_block_samples, 1):.1f} blocks)")
             sock.send(buf)
 
     # -- uplink: every active UE -> summed -> gNB -------------------------------------------------------------------

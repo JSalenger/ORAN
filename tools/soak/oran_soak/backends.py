@@ -77,6 +77,7 @@ class ProcessBackend(Backend):
         self.ues: dict[Any, Any] = {}
         self.tails: dict[str, Any] = {}
         self.reported: set[Any] = set()
+        self.failed_attach: set[int] = set()
         self._rx_base = sc.get("broker", {}).get("ue_rx_base", 2100)
         self._tx_base = sc.get("broker", {}).get("ue_tx_base", 2200)
 
@@ -154,9 +155,17 @@ class ProcessBackend(Backend):
             if any(rx.search(l) for l in self.tails[f"ue{ue}"].new()):
                 return True, "attached"
             time.sleep(0.5)
+        # Stop the UE: left running it keeps sending PRACH and collides with the next UE that tries to attach.
+        os.killpg(p.pid, signal.SIGKILL)
+        p.wait(5)
+        self.ues.pop(ue, None)
+        self.failed_attach.add(ue)
         return False, f"ue{ue} attach timeout after {c.get('attach_timeout_s', 30)}s"
 
     def ue_detach(self, ue):
+        if ue in self.failed_attach:  # the failed attach was already reported and the process stopped
+            self.failed_attach.discard(ue)
+            return True, "not attached (attach had failed)"
         p = self.ues.pop(ue, None)
         if p is None or p.poll() is not None:
             return False, f"ue{ue} not running at detach"
