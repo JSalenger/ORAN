@@ -12,16 +12,25 @@ from .live import Monitor, start_live
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dashboard_static")
 
 
+# The monitor of the running `dashboard --live`, so the overview plugin (plugins/live_gnb.py) can read it.
+ACTIVE: Monitor | None = None
+
+
 class LivePanel:
     def __init__(self, monitor: Monitor, tailers=()):
         self.monitor, self.tailers = monitor, list(tailers)
 
     @classmethod
     def from_files(cls, gnb_log: str | None, metrics_json: str | None, replay: bool = False) -> "LivePanel":
+        global ACTIVE
         mon, tailers = start_live(gnb_log, metrics_json, replay)
+        ACTIVE = mon
         return cls(mon, tailers)
 
     def close(self):
+        global ACTIVE
+        if ACTIVE is self.monitor:
+            ACTIVE = None
         for t in self.tailers:
             t.stop()
 

@@ -250,5 +250,33 @@ class Http(unittest.TestCase):
         self.assertEqual(cm.exception.code, 404)
 
 
+class Plugin(unittest.TestCase):
+    def test_overview_panel_levels(self):
+        from oran_homelab import live_panel, panels
+        reg = panels.build_registry(tempfile.mkdtemp())
+        self.assertEqual(reg.errors, [])
+        ctx = lambda: panels.Context(root="", runs=[])  # noqa: E731
+        by_id = lambda: {p["id"]: p for p in reg.evaluate(ctx())}  # noqa: E731
+        self.assertEqual(by_id()["live-gnb"]["status"]["level"], "unknown")
+        mon = Monitor()
+        live_panel.ACTIVE = mon
+        self.addCleanup(setattr, live_panel, "ACTIVE", None)
+        for ln in lines("gnb_attach_ok.log"):
+            mon.feed_log(ln)
+        self.assertEqual(by_id()["live-gnb"]["status"]["level"], "warn")  # the attach worked, but the log has an [E] line (stdin handler)
+        mon2 = Monitor()
+        live_panel.ACTIVE = mon2
+        mon2.feed_log("2026-12-19T06:52:12.881958 [RRC     ] [I] ue=0 c-rnti=0x4601: CCCH UL rrcSetupRequest")
+        mon2.feed_log('2026-12-19T06:52:13.359654 [NGAP    ] [I] ue=0 ran_ue=0 amf_ue=1: "PDU Session Resource Setup Procedure" finished successfully')
+        st = by_id()["live-gnb"]["status"]
+        self.assertEqual((st["level"], st["metrics"][0]["value"]), ("ok", 1))
+        ev = next(p for p in reg.evaluate(ctx(), with_view="live-gnb") if p["id"] == "live-gnb")
+        self.assertEqual([w["type"] for w in ev["widgets"]], ["text", "table", "table", "list"])
+        live_panel.ACTIVE = Monitor()
+        for ln in lines("gnb_zmq_no_amf.log"):
+            live_panel.ACTIVE.feed_log(ln)
+        self.assertEqual(by_id()["live-gnb"]["status"]["level"], "fail")
+
+
 if __name__ == "__main__":
     unittest.main()

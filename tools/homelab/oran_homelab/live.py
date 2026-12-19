@@ -131,7 +131,7 @@ class Monitor:
             if level and level.group(2) in "EW" and not any(a["key"].startswith("sig:") and a["last_ts"] == ts for a in self.alerts.values()):
                 body = line.split("] ", 2)[-1].strip()[:160]
                 comp = level.group(1).strip()
-                self._set_alert(f"log:{level.group(2)}:{comp}:{re.sub(r'[0-9]+', '#', body)[:80]}", "bad" if level.group(2) == "E" else "warn",
+                self._set_alert(f"log:{level.group(2)}:{comp}:{re.sub(r'[0-9]+', '#', body)[:80]}", "warn",  # generic log errors are only a lead; known failure signatures (above) are the serious ones
                                 f"{comp} {'error' if level.group(2) == 'E' else 'warning'}", body, ts=ts)
             elif GAP_PATTERN.search(line):
                 self._set_alert("gap:" + re.sub(r"[0-9]+", "#", line)[:80], "warn", "Possible unsupported spec feature", line.strip()[:160], ts=ts)
