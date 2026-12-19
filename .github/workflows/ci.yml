@@ -1,3 +1,4 @@
+# The C++ gNB moved to the OCUDU fork (see docs/repo-layout.md). Python tool CI is in python.yml.
 name: CI
 
 on:
@@ -9,42 +10,16 @@ permissions:
   contents: read
 
 jobs:
-  build:
-    name: ${{ matrix.compiler }} / ${{ matrix.preset }}
-    runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        compiler: [gcc, clang]
-        preset: [release, asan]
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install tools
-        run: sudo apt-get update && sudo apt-get install -y ninja-build clang libclang-rt-18-dev
-
-      - name: Select compiler
-        run: |
-          if [ "${{ matrix.compiler }}" = clang ]; then
-            echo "CXX=clang++" >> "$GITHUB_ENV"
-          else
-            echo "CXX=g++" >> "$GITHUB_ENV"
-          fi
-
-      - name: Configure
-        run: cmake --preset ${{ matrix.preset }} -DORAN_WARNINGS_AS_ERRORS=ON
-
-      - name: Build
-        run: cmake --build --preset ${{ matrix.preset }}
-
-      - name: Test
-        run: ctest --preset ${{ matrix.preset }}
-
-  format:
+  repo-checks:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Check formatting
+      - name: Check Markdown links to local files exist
         run: |
-          files=$(git ls-files '*.cpp' '*.h')
-          [ -z "$files" ] || clang-format --dry-run --Werror $files
+          status=0
+          for f in README.md docs/*.md; do
+            for l in $(grep -oE '\]\(([^)#:]+)\)' "$f" | sed -E 's/\]\((.*)\)/\1/'); do
+              [ -e "$(dirname "$f")/$l" ] || { echo "$f: broken link $l"; status=1; }
+            done
+          done
+          exit $status
