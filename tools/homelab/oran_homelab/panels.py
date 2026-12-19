@@ -100,7 +100,7 @@ class Panel:
 
 
 # Widget dicts a panel's `view` may return. The page draws these generically, so adding a panel never needs new HTML.
-# A table cell is a plain value or {"text": ..., "level": "ok|warn|fail|info"}.
+# A table cell is a plain value or {"text": ..., "level": "ok|warn|fail|info", "href": optional http(s) or #/ link}.
 WIDGETS = {
     "text": {"text": "str"},
     "stat": {"label": "str", "value": "any", "unit": "str?", "level": "level?"},
@@ -125,7 +125,7 @@ def clean_widgets(widgets: Any) -> list[dict]:
 def rollup(levels) -> str:
     """Worst of ok/warn/fail; unknown when there is nothing to judge."""
     judged = [lv for lv in levels if lv in _SEVERITY]
-    return max(judged, key=_SEVERITY.get) if judged else UNKNOWN
+    return max(judged, key=lambda lv: _SEVERITY[lv]) if judged else UNKNOWN
 
 
 # ---------- paths ----------
@@ -167,7 +167,7 @@ def validate(value: Any, schema: dict, where: str = "$") -> list[str]:
     """Check `value` against the subset of JSON Schema used by panel.schema.json. Returns problems, empty when fine."""
     errs: list[str] = []
     t = schema.get("type")
-    kinds = {"object": dict, "array": list, "string": str, "number": (int, float), "integer": int, "boolean": bool}
+    kinds: dict[str, Any] = {"object": dict, "array": list, "string": str, "number": (int, float), "integer": int, "boolean": bool}
     if t and not (isinstance(value, kinds[t]) and not (t in ("number", "integer") and isinstance(value, bool))):
         return [f"{where}: expected {t}"]
     if "enum" in schema and value not in schema["enum"]:
@@ -314,6 +314,8 @@ class Registry:
         name = "oran_plugin_" + re.sub(r"\W", "_", os.path.abspath(path))
         try:
             spec = importlib.util.spec_from_file_location(name, path)
+            if spec is None or spec.loader is None:
+                raise ImportError("not a loadable Python file")
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)
             if hasattr(mod, "register"):

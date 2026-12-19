@@ -308,7 +308,7 @@ def cmd_dashboard(args, cfg, ctx) -> int:
         from . import demo
         return demo.serve_demo(args.host, args.port)
     from . import dashboard
-    return dashboard.serve(os.path.expanduser(args.data), args.host, args.port)
+    return dashboard.serve(os.path.expanduser(args.data), args.host, args.port, args.plugins)
 
 
 COMMANDS = {"dashboard": cmd_dashboard, "check-config": cmd_check_config, "selftest": cmd_selftest, "trace": cmd_trace, "doctor": cmd_doctor, "render": cmd_render, "install-core": cmd_install_core,
@@ -332,6 +332,7 @@ def main(argv=None, host=None) -> int:
     p.add_argument("--port", type=int, default=8765, help="dashboard: port")
     p.add_argument("--demo", action="store_true", help="dashboard: replay a recorded CI attach and a simulated soak run (no hardware needed)")
     p.add_argument("--snapshot", metavar="FILE", help="dashboard: write the demo as one self-contained HTML file and exit")
+    p.add_argument("--plugins", action="append", default=[], metavar="DIR", help="dashboard: extra folder of panel plugins (*.py and *.panel.json), repeatable")
     p.add_argument("--dry-run", action="store_true", help="print the privileged commands instead of running them")
     args = p.parse_args(argv)
     if args.command == "dashboard":  # needs no homelab.toml
