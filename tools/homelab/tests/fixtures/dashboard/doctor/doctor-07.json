@@ -1,0 +1,97 @@
+{
+  "kind": "doctor",
+  "generated_at": "2026-12-19T08:00:00Z",
+  "commit": null,
+  "results": [
+    {
+      "status": "PASS",
+      "name": "UHD",
+      "msg": "installed (4.8.0).",
+      "fix": ""
+    },
+    {
+      "status": "PASS",
+      "name": "UHD images",
+      "msg": "B2xx FPGA images found.",
+      "fix": ""
+    },
+    {
+      "status": "PASS",
+      "name": "B210 on USB",
+      "msg": "found, link speed 5000 Mbit/s.",
+      "fix": ""
+    },
+    {
+      "status": "PASS",
+      "name": "udev rules",
+      "msg": "present.",
+      "fix": ""
+    },
+    {
+      "status": "PASS",
+      "name": "SoapySDR device",
+      "msg": "found B210; using driver 'uhd'.",
+      "fix": ""
+    },
+    {
+      "status": "FAIL",
+      "name": "Clock lock",
+      "msg": "the B210 did not lock to the gpsdo.",
+      "fix": "Check the GPS antenna has sky view and the PPS cable."
+    },
+    {
+      "status": "PASS",
+      "name": "GPSDO",
+      "msg": "GPSDO detected.",
+      "fix": ""
+    },
+    {
+      "status": "WARN",
+      "name": "CPU governor",
+      "msg": "governors in use: powersave.",
+      "fix": "sudo cpupower frequency-set -g performance"
+    },
+    {
+      "status": "PASS",
+      "name": "Clock sync",
+      "msg": "host clock is synchronised (chrony).",
+      "fix": ""
+    },
+    {
+      "status": "PASS",
+      "name": "homelab.toml",
+      "msg": "values are consistent (PLMN, SIM identities, band).",
+      "fix": ""
+    },
+    {
+      "status": "PASS",
+      "name": "Frequency",
+      "msg": "ARFCN 632628 = 3489.420 MHz, inside n78 with 20 MHz.",
+      "fix": ""
+    },
+    {
+      "status": "WARN",
+      "name": "Authorisation",
+      "msg": "you state you are authorised to transmit on n78.",
+      "fix": "Verify the licence terms yourself."
+    },
+    {
+      "status": "PASS",
+      "name": "Open5GS services",
+      "msg": "AMF, SMF, UPF, NRF, UDM, UDR, AUSF active.",
+      "fix": ""
+    },
+    {
+      "status": "PASS",
+      "name": "PLMN/TAC match",
+      "msg": "AMF and gNB both use PLMN 00101, TAC 7.",
+      "fix": ""
+    },
+    {
+      "status": "PASS",
+      "name": "NAT",
+      "msg": "masquerade rule present.",
+      "fix": ""
+    }
+  ]
+}

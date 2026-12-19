@@ -173,3 +173,7 @@ python3 -m oran_homelab dashboard --data docs/spec-coverage         # then open 
   overview described in [dashboard-plugins.md](dashboard-plugins.md). Table cells with an `href` are links.
 
 The scanner is name-based, so a gap is "where to look", and bench testing is the proof.
+
+The overview rolls every panel up into one health level. Hardware and environment health (from the doctor, with history), test history
+with regression flags between commits, and manual phone bench tests (`oran-homelab bench`) are described in
+[dashboard-plugins.md](dashboard-plugins.md).

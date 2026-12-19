@@ -38,3 +38,8 @@ a{color:var(--info)}
 .stat b{display:block;font-size:22px}.stat span{color:var(--mut);font-size:12px}
 ul.items{margin:4px 0;padding-left:20px}
 .foot{color:var(--mut);font-size:13px;margin-top:24px}
+
+.strip{display:inline-flex;gap:2px;vertical-align:middle}.strip i{display:inline-block;width:10px;height:16px;border-radius:2px;font:700 9px/16px system-ui;text-align:center;font-style:normal;color:var(--bg)}
+.strip .PASS{background:var(--ok)}.strip .WARN{background:var(--warn)}.strip .FAIL{background:var(--bad)}.strip .INFO{background:var(--mut)}.strip .ok{background:var(--ok)}.strip .no{background:var(--bad)}
+.strip i.reg{outline:2px solid var(--fg);outline-offset:1px}
+label{display:block;margin:6px 0 2px;color:var(--mut)}input[type=text],textarea{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:4px 8px;width:100%}

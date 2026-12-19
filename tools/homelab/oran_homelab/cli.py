@@ -5,6 +5,7 @@ import json
 import os
 import re
 import shlex
+import subprocess
 import sys
 from datetime import datetime, timezone
 
@@ -38,6 +39,17 @@ def now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def git_commit() -> str | None:
+    """Commit the tools are running from (CI sha, else the checkout's HEAD), so the dashboard can say which commit a result belongs to."""
+    sha = os.environ.get("GITHUB_SHA")
+    if not sha:
+        try:
+            sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=os.path.dirname(os.path.abspath(__file__)), capture_output=True, text=True, timeout=5).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            return None
+    return sha if re.fullmatch(r"[0-9a-f]{7,40}", sha or "") else None
+
+
 def write_json(path: str, data: dict) -> None:
     with open(path, "w") as f:
         json.dump(data, f, indent=2)
@@ -49,7 +61,7 @@ def detect_uplink(host) -> str:
 
 
 def doctor_doc(results) -> dict:
-    return {"kind": "doctor", "schema_version": SCHEMA_VERSION, "generated_at": now_iso(),
+    return {"kind": "doctor", "schema_version": SCHEMA_VERSION, "generated_at": now_iso(), "commit": git_commit(),
             "results": [{"status": r.status, "name": r.name, "msg": r.msg, "fix": r.fix} for r in results]}
 
 
@@ -267,9 +279,22 @@ def cmd_trace(args, cfg, ctx) -> int:
     rep = tr.analyse(lines)
     print(tr.format_report(rep))
     if args.json:
-        write_json(args.json, {**json.loads(tr.to_json(rep)), "generated_at": now_iso()})
+        write_json(args.json, {**json.loads(tr.to_json(rep)), "generated_at": now_iso(), "suite": "ci_attach", "commit": git_commit()})
         print(f"\nwrote {args.json}")
     return 0 if rep.complete else 1
+
+
+def cmd_bench(args, cfg, ctx) -> int:
+    """Records a manual phone test into the dashboard's data folder (same record the dashboard's form writes)."""
+    from . import history
+    data = {"phone_model": args.phone, "result": args.result, "notes": args.notes, "commit": args.commit or git_commit(), "band": args.band}
+    try:
+        rid = history.record_bench(os.path.expanduser(args.data), data)
+    except (history.BenchError, OSError) as e:
+        print(f"cannot record: {e}", file=sys.stderr)
+        return 2
+    print(f"recorded {rid} in {args.data}")
+    return 0
 
 
 def cmd_selftest(args, cfg, ctx) -> int:
@@ -409,7 +434,7 @@ def cmd_gaps(args, cfg, ctx) -> int:
     return 0
 
 
-COMMANDS = {"gaps": cmd_gaps, "report": cmd_report, "schema": cmd_schema, "dashboard": cmd_dashboard, "check-config": cmd_check_config, "selftest": cmd_selftest, "trace": cmd_trace, "doctor": cmd_doctor, "render": cmd_render, "install-core": cmd_install_core,
+COMMANDS = {"bench": cmd_bench, "gaps": cmd_gaps, "report": cmd_report, "schema": cmd_schema, "dashboard": cmd_dashboard, "check-config": cmd_check_config, "selftest": cmd_selftest, "trace": cmd_trace, "doctor": cmd_doctor, "render": cmd_render, "install-core": cmd_install_core,
             "apply-core": cmd_apply_core, "provision": cmd_provision, "program-sim": cmd_program_sim, "nat": cmd_nat, "persist-nat": cmd_persist_nat, "unpersist-nat": cmd_unpersist_nat, "up": cmd_up}
 
 
@@ -446,13 +471,20 @@ def main(argv=None, host=None) -> int:
     p.add_argument("--revisit", help="gaps/dashboard: path to docs/revisit.md (default: the one in this checkout)")
     p.add_argument("--repo", default="JSalenger/ORAN", help="gaps/dashboard: GitHub repo that issue links point at")
     p.add_argument("--create", action="store_true", help="gaps issues: really open the issues (default only counts them)")
+    p.add_argument("--phone", help="bench: phone model, e.g. \"Pixel 8\"")
+    p.add_argument("--result", choices=["pass", "partial", "fail"], help="bench: how the test went")
+    p.add_argument("--notes", default="", help="bench: what you saw (band, signal, what broke)")
+    p.add_argument("--commit", help="bench: gNB commit tested (default: this checkout's HEAD)")
+    p.add_argument("--band", help="bench: band or ARFCN used")
     p.add_argument("--plugins", action="append", default=[], metavar="DIR", help="dashboard: extra folder of panel plugins (*.py and *.panel.json), repeatable")
     p.add_argument("--live", action="store_true", help="dashboard: add the live gNB view (/live), following --gnb-log and --metrics-json")
     p.add_argument("--metrics-json", help="dashboard --live: gNB JSON metrics file (metrics.enable_json: true), one report per line")
     p.add_argument("--replay", action="store_true", help="dashboard --live: read the files from their start (review a finished run) instead of only new lines")
     p.add_argument("--dry-run", action="store_true", help="print the privileged commands instead of running them")
     args = p.parse_args(argv)
-    if args.command in ("dashboard", "gaps"):  # need no homelab.toml
+    if args.command == "bench" and not (args.phone and args.result):
+        p.error("bench needs --phone and --result")
+    if args.command in ("dashboard", "gaps", "bench"):  # need no homelab.toml
         return COMMANDS[args.command](args, None, None)
     if args.command == "schema":  # needs no homelab.toml
         return cmd_schema(args, None, None)

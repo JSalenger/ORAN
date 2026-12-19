@@ -1,7 +1,7 @@
 "use strict";
 // Runs page: browse the raw JSON runs, compare two of the same kind. (The original dashboard, now one page of several.)
 (function () {
-const KIND = {spec_coverage: "Spec coverage", failure_register: "Failure register", doctor: "Doctor"};
+const KIND = {spec_coverage: "Spec coverage", failure_register: "Failure register", doctor: "Doctor", bench_test: "Bench tests"};
 let RUNS = [], current = null;
 async function renderRuns() {
   const d = await api("/api/runs"); RUNS = d.runs; 
@@ -21,6 +21,7 @@ async function renderRuns() {
 function headlineText(r) {
   const h = r.headline;
   if (r.kind === "spec_coverage") return `${h.message_implemented_pct ?? "-"}% messages implemented`;
+  if (r.kind === "bench_test") return `${h.phone_model}: ${h.result}`;
   if (r.kind === "doctor") return `${h.pass} pass, ${h.warn} warn, ${h.fail} fail`;
   return h.complete ? "full attach" : (h.stopped_before ? "stopped before " + h.stopped_before : "no stage data") + `, ${h.failures} failures`;
 }
@@ -36,7 +37,7 @@ async function runsHome() {
 async function show(id) {
   current = id; const d = await api("/api/run?id=" + encodeURIComponent(id)), v = $("view");
   v.replaceChildren(el("div", {class: "card"}, el("h2", {}, id), el("button", {on: {click: () => { current = null; renderRuns(); runsHome(); }}}, "Back to overview")));
-  const draw = {spec_coverage: drawSpec, failure_register: drawRegister, doctor: drawDoctor}[d.kind]; v.append(draw(d));
+  const draw = {spec_coverage: drawSpec, failure_register: drawRegister, doctor: drawDoctor, bench_test: drawBench}[d.kind]; v.append(draw(d));
   document.querySelectorAll(".run").forEach(b => b.setAttribute("aria-pressed", String(b.firstChild.textContent === id)));
 }
 
@@ -62,6 +63,14 @@ function drawRegister(d) {
   if (d.soak) f.append(el("div", {class: "card"}, el("h2", {}, "Soak summary"), table([{t: "Metric"}, {t: "Value", n: 1}], Object.entries(d.soak).map(([k, v]) => el("tr", {}, el("td", {}, k), el("td", {class: "n"}, v ?? "-"))))));
   if (d.spec_gaps.length) f.append(el("div", {class: "card"}, el("h2", {}, `Possible unsupported spec features (${d.spec_gaps.length})`), d.spec_gaps.map(g => el("pre", {}, g))));
   return f;
+}
+
+function drawBench(d) {
+  return el("div", {class: "card"}, el("h2", {}, d.phone_model), el("p", {}, tag(d.result === "pass" ? "PASS" : d.result === "fail" ? "FAIL" : "WARN"), " ", d.result), d.commit ? el("p", {}, "gNB commit ", el("code", {}, d.commit)) : null, d.band ? el("p", {}, "Band: " + d.band) : null, el("pre", {}, d.notes || "No notes."));
+}
+
+function drawDoctor(d) {
+  return el("div", {class: "card"}, el("h2", {}, "Checks"), table([{t: "Status"}, {t: "Check"}, {t: "Message and fix"}], d.results.map(r => el("tr", {}, el("td", {}, tag(r.status)), el("td", {}, r.name), el("td", {}, r.msg, r.fix && (r.status === "FAIL" || r.status === "WARN") ? el("pre", {}, "fix: " + r.fix) : null)))));
 }
 
 function drawDoctor(d) {

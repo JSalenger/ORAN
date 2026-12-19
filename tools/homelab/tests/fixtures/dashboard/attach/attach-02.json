@@ -1,0 +1,93 @@
+{
+  "complete": true,
+  "furthest_stage": "pdu_session",
+  "stopped_before": "",
+  "hint": "",
+  "stages": [
+    {
+      "id": "ng_setup",
+      "title": "NG Setup with AMF",
+      "reached": true
+    },
+    {
+      "id": "rrc_setup_request",
+      "title": "Phone sent RRCSetupRequest",
+      "reached": true
+    },
+    {
+      "id": "rrc_setup",
+      "title": "gNB sent RRCSetup",
+      "reached": true
+    },
+    {
+      "id": "rrc_setup_complete",
+      "title": "Phone sent RRCSetupComplete",
+      "reached": true
+    },
+    {
+      "id": "initial_ue",
+      "title": "gNB sent InitialUEMessage to AMF",
+      "reached": true
+    },
+    {
+      "id": "dl_nas",
+      "title": "AMF answered (DownlinkNASTransport)",
+      "reached": true
+    },
+    {
+      "id": "ul_nas",
+      "title": "Phone answered NAS (UplinkNASTransport)",
+      "reached": true
+    },
+    {
+      "id": "security_mode",
+      "title": "RRC security mode complete",
+      "reached": true
+    },
+    {
+      "id": "ics_request",
+      "title": "AMF InitialContextSetupRequest",
+      "reached": true
+    },
+    {
+      "id": "ue_capability",
+      "title": "UE capability information",
+      "reached": true
+    },
+    {
+      "id": "ics_response",
+      "title": "InitialContextSetupResponse to AMF",
+      "reached": true
+    },
+    {
+      "id": "pdu_session_setup_request",
+      "title": "AMF requested a PDU session (PDUSessionResourceSetupRequest)",
+      "reached": true
+    },
+    {
+      "id": "rrc_reconfig_complete",
+      "title": "RRCReconfigurationComplete",
+      "reached": true
+    },
+    {
+      "id": "pdu_session",
+      "title": "PDU session set up",
+      "reached": true
+    }
+  ],
+  "signatures": {},
+  "possible_spec_gaps": [],
+  "recent_errors": [
+    "2026-12-19T06:52:00.870081 [GNB     ] [W] Could not check scaling governor. filename=/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor error=No such file or directory",
+    "2026-12-19T06:52:00.870117 [GNB     ] [W] DRM KMS polling is enabled, which may hinder performance. You can disable it using the \"ocudu_performance\" script",
+    "2026-12-19T06:52:06.092002 [IO-EPOLL] [E] fd=0: Failed to register file descriptor. Cause: epoll_ctl failed with \"Operation not permitted\"",
+    "2026-12-19T06:52:06.092010 [APP     ] [E] Couldn't register stdin handler",
+    "12/19 06:52:13.359: [upf] ERROR: Invalid packet [IP version:6, Packet Length:48] (../src/upf/gtp-path.c:694)",
+    "12/19 06:52:20.400: [amf] WARNING: NGReset (../src/amf/ngap-handler.c:4991)",
+    "12/19 06:52:20.400: [amf] WARNING:     Cause[Group:1 Cause:21] (../src/amf/ngap-handler.c:5019)",
+    "12/19 06:52:20.400: [amf] WARNING:     NGAP_ResetType_PR_partOfNG_Interface (../src/amf/ngap-handler.c:5076)"
+  ],
+  "suite": "ci_attach",
+  "commit": "22222222a1b2c3d4e5f60718293a4b5c6d7e8f90",
+  "generated_at": "2026-12-14T12:00:00Z"
+}

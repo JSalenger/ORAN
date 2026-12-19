@@ -4,7 +4,9 @@ Reads three kinds of file (detected from content, so file names do not matter):
   - spec coverage     `python -m spec_coverage scan --json`   (keys: source, items, summary)
   - failure register  `oran-homelab trace --json`, `oran-soak --json`, fuzz importer output (keys: stages / signatures / failures)
   - doctor            `oran-homelab doctor --json`            (key: kind == "doctor")
-Standard library only. Binds to 127.0.0.1 unless told otherwise; the folder is only read, never written.
+  - bench test        a manual phone test (key: kind == "bench_test"), recorded from the page or `oran-homelab bench`
+Standard library only. Binds to 127.0.0.1 unless told otherwise. The folder is only read, except that bench records are
+written to its `bench/` subfolder.
 """
 
 import json
@@ -16,9 +18,10 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+from . import history
 from . import panels as pn
 
-SPEC, REGISTER, DOCTOR = "spec_coverage", "failure_register", "doctor"
+SPEC, REGISTER, DOCTOR, BENCH = "spec_coverage", "failure_register", "doctor", history.BENCH
 MAX_FILE_BYTES = 64 * 1024 * 1024
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dashboard_static")
 # Statuses that count as "the stack has this feature", used for coverage percentages.
@@ -28,6 +31,8 @@ HAVE = ("implemented",)
 def classify(doc) -> str | None:
     if not isinstance(doc, dict):
         return None
+    if doc.get("kind") == BENCH and isinstance(doc.get("phone_model"), str):
+        return BENCH
     if doc.get("kind") == DOCTOR and isinstance(doc.get("results"), list):
         return DOCTOR
     if isinstance(doc.get("items"), list) and isinstance(doc.get("source"), dict):
@@ -81,6 +86,8 @@ def headline(kind: str, doc: dict) -> dict:
         rows = [r for r in spec_rows(doc) if r["kind"] == "message"]
         tot, have = sum(r["scoped"] for r in rows), sum(r["counts"].get("implemented", 0) for r in rows)
         return {"message_implemented_pct": round(100 * have / tot, 1) if tot else None, "items": len(doc["items"])}
+    if kind == BENCH:
+        return {"phone_model": doc.get("phone_model"), "result": doc.get("result")}
     if kind == DOCTOR:
         n = {s: sum(r.get("status") == s for r in doc["results"]) for s in ("PASS", "WARN", "FAIL")}
         return {"pass": n["PASS"], "warn": n["WARN"], "fail": n["FAIL"]}
@@ -100,11 +107,13 @@ class Store:
         self._cache: dict = {}
 
     def scan(self) -> list[dict]:
-        runs = []
+        return [r for r, _ in self.scan_docs()]
+
+    def _walk(self):
         for dirpath, dirs, files in os.walk(self.root):
             dirs[:] = sorted(d for d in dirs if not d.startswith("."))
             for name in sorted(files):
-                if not name.endswith(".json"):
+                if not name.endswith(".json") or name.endswith(".panel.json"):
                     continue
                 path = os.path.join(dirpath, name)
                 try:
@@ -112,15 +121,19 @@ class Store:
                     if st.st_size > MAX_FILE_BYTES:
                         continue
                     with open(path, encoding="utf-8") as f:
-                        doc = json.load(f)
+                        yield path, st, json.load(f)
                 except (OSError, ValueError):
                     continue
-                kind = classify(doc)
-                if kind:
-                    runs.append({"id": os.path.relpath(path, self.root).replace(os.sep, "/"), "kind": kind,
-                                 "time": _doc_time(kind, doc, st.st_mtime), "headline": headline(kind, doc),
-                                 "label": doc.get("label") or (doc.get("source", {}).get("branch") if kind == SPEC else "") or ""})
-        runs.sort(key=lambda r: (r["time"], r["id"]))
+
+    def scan_docs(self) -> list[tuple[dict, dict]]:
+        runs = []
+        for path, st, doc in self._walk():
+            kind = classify(doc)
+            if kind:
+                runs.append(({"id": os.path.relpath(path, self.root).replace(os.sep, "/"), "kind": kind,
+                              "time": _doc_time(kind, doc, st.st_mtime), "headline": headline(kind, doc),
+                              "label": doc.get("label") or (doc.get("source", {}).get("branch") if kind == SPEC else "") or ""}, doc))
+        runs.sort(key=lambda rd: (rd[0]["time"], rd[0]["id"]))
         return runs
 
     def documents(self) -> list[pn.Run]:
@@ -153,6 +166,9 @@ class Store:
     def context(self) -> pn.Context:
         return pn.Context(self.root, self.documents())
 
+    def of_kind(self, kind: str) -> list[tuple[dict, dict]]:
+        return [rd for rd in self.scan_docs() if rd[0]["kind"] == kind]
+
     def load(self, run_id: str) -> tuple[str, dict] | None:
         # Only ids that the scan produced are accepted, so a request can never name an arbitrary path.
         match = next((r for r in self.scan() if r["id"] == run_id), None)
@@ -171,6 +187,8 @@ def detail(kind: str, doc: dict) -> dict:
                 "cross_check": doc.get("seed_cross_check") or []}
     if kind == DOCTOR:
         return {"kind": kind, "results": doc["results"]}
+    if kind == BENCH:
+        return {"kind": kind, **{k: doc.get(k) for k in ("phone_model", "result", "notes", "commit", "band", "radio", "generated_at")}}
     sigs = [{"id": k, "count": v.get("count", 0), "hint": v.get("hint", ""), "example": v.get("example", "")}
             for k, v in (doc.get("signatures") or {}).items()]
     sigs.sort(key=lambda s: -s["count"])
@@ -198,6 +216,8 @@ def diff(kind: str, a: dict, b: dict) -> dict:
                          "delta": round(r["implemented_pct"] - pa, 1) if pa is not None and r["implemented_pct"] is not None else None})
         return {"kind": kind, "status_changes": changed, "added": [{"id": k, "name": ib[k].get("name"), "status": ib[k].get("status")} for k in ib if k not in ia],
                 "removed": [{"id": k, "name": ia[k].get("name")} for k in ia if k not in ib], "rows": rows}
+    if kind == BENCH:
+        return {"kind": kind, "changed": [{"field": k, "from": a.get(k), "to": b.get(k)} for k in ("phone_model", "result", "commit", "notes") if a.get(k) != b.get(k)]}
     if kind == DOCTOR:
         ra, rb = {r["name"]: r for r in a["results"]}, {r["name"]: r for r in b["results"]}
         return {"kind": kind,
@@ -296,6 +316,10 @@ def make_handler(store: Store, plugin_dirs: list[str] | None = None, routes=(), 
                 if url.path == "/api/gaps/trend":
                     return self._json({"points": gaps.trend(store.root), "history": gaps.history(store.root)})
                 return self._json(gaps.build(store.root, revisit, repo or gaps.DEFAULT_REPO))
+            if url.path == "/api/hardware":
+                return self._json(history.hardware(store.of_kind(DOCTOR)))
+            if url.path == "/api/tests":
+                return self._json({"suites": history.suites(store.of_kind(REGISTER)), **{"bench": history.bench(store.of_kind(BENCH))}})
             if url.path == "/api/trend":
                 return self._json({"points": trend(store, q.get("kind", ""))})
             for panel in routes:  # extra pages (e.g. the live gNB view) plug in here
@@ -303,6 +327,30 @@ def make_handler(store: Store, plugin_dirs: list[str] | None = None, routes=(), 
                 if got:
                     return self._send(*got)
             self._json({"error": "not found"}, 404)
+
+        def do_POST(self):
+            if urlparse(self.path).path != "/api/bench":
+                return self._json({"error": "not found"}, 404)
+            # A page on another site must not be able to write records: require JSON (forces a CORS preflight that
+            # we never answer) and an Origin, when sent, that is this server itself (also defeats DNS rebinding).
+            origin, host = self.headers.get("Origin"), self.headers.get("Host", "")
+            if origin and origin != f"http://{host}":
+                return self._json({"error": "cross-origin request refused"}, 403)
+            if self.headers.get("Content-Type", "").split(";")[0].strip() != "application/json":
+                return self._json({"error": "send application/json"}, 415)
+            try:
+                n = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                n = -1
+            if not 0 < n <= 32 * 1024:
+                return self._json({"error": "body must be 1 byte to 32 KB"}, 413)
+            try:
+                rid = history.record_bench(store.root, json.loads(self.rfile.read(n)))
+            except (ValueError, history.BenchError) as e:
+                return self._json({"error": str(e)}, 400)
+            except OSError as e:
+                return self._json({"error": f"could not write the record: {e.strerror}"}, 500)
+            self._json({"id": rid}, 201)
 
         def log_message(self, fmt, *args):  # quiet by default
             pass
