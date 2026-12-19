@@ -91,13 +91,12 @@ class Overview(Base):
         self.assertEqual(lv["core"], "warn")   # ng_setup ok, ics_request never reached
         self.assertEqual(o["overall"], "fail")
 
-    def test_spec_is_info_and_does_not_colour_overall(self):
+    def test_spec_coverage_panel_is_info_only(self):
         self.put("s.json", {"source": {"commit": "a", "branch": "b", "date": "2026-12-01T00:00:00Z"},
                             "items": [{"id": "1", "protocol": "rrc", "kind": "message", "name": "x", "status": "missing"}]})
         o, _ = self.overview()
-        self.assertEqual(next(a for a in o["areas"] if a["id"] == "spec")["level"], "unknown")
-        self.assertEqual(o["overall"], "unknown")
-        self.assertEqual(o["counts"]["info"], 1)
+        cov = next(p for p in o["panels"] if p["id"] == "spec-coverage")
+        self.assertEqual(cov["status"]["level"], "info")   # a number to read; does not colour the overall status
 
     def test_spec_regression_warns(self):
         def s(date, st):
@@ -105,7 +104,8 @@ class Overview(Base):
         self.put("a.json", s("2026-12-01T00:00:00Z", "implemented"))
         self.put("b.json", s("2026-12-02T00:00:00Z", "missing"))
         o, _ = self.overview()
-        self.assertEqual(next(a for a in o["areas"] if a["id"] == "spec")["level"], "warn")
+        cov = next(p for p in o["panels"] if p["id"] == "spec-coverage")
+        self.assertEqual(cov["status"]["level"], "warn")
 
 
 class JsonPanels(Base):

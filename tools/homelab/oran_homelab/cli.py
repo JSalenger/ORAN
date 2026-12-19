@@ -374,10 +374,42 @@ def cmd_dashboard(args, cfg, ctx) -> int:
         from .live_panel import LivePanel
         routes.append(LivePanel.from_files(os.path.expanduser(args.gnb_log), os.path.expanduser(args.metrics_json) if args.metrics_json else None, args.replay))
         print(f"Live gNB view at /live: following {args.gnb_log}" + (f" and {args.metrics_json}" if args.metrics_json else " (no --metrics-json, so no RSRP/SNR/BLER/throughput)") + (" from the start" if args.replay else ""))
-    return dashboard.serve(os.path.expanduser(args.data), args.host, args.port, args.plugins, routes)
+    return dashboard.serve(os.path.expanduser(args.data), args.host, args.port, args.plugins, routes, args.revisit, args.repo)
 
 
-COMMANDS = {"report": cmd_report, "schema": cmd_schema, "dashboard": cmd_dashboard, "check-config": cmd_check_config, "selftest": cmd_selftest, "trace": cmd_trace, "doctor": cmd_doctor, "render": cmd_render, "install-core": cmd_install_core,
+
+def cmd_gaps(args, cfg, ctx) -> int:
+    """What the gNB is missing. Actions: show (default), snapshot (append totals to gaps-history.jsonl), issues (open GitHub issues)."""
+    from . import gaps
+    data = os.path.expanduser(args.data)
+    if not os.path.isdir(data):
+        print(f"{data} is not a folder. Put spec_coverage scan JSON (and trace/doctor JSON) there, or pass --data.", file=sys.stderr)
+        return 2
+    action = args.rest[0] if args.rest else "show"
+    model = gaps.build(data, args.revisit, args.repo)
+    if action == "snapshot":
+        line = gaps.snapshot(data, args.revisit)
+        print(json.dumps(line) if line else "No change since the last snapshot.")
+        return 0
+    if action == "issues":
+        if not args.create:
+            todo = [i for i in model["items"] if i["issue"]["state"] == "none" and {t["id"]: t["rank"] for t in model["tiers"]}[i["tier"]] <= {t["id"]: t["rank"] for t in model["tiers"]}[args.tier]]
+            print(f"{len(todo)} item(s) in tier {args.tier} or above have no issue yet. Add --create to open them on {args.repo} (needs `gh auth login`), {args.limit} at a time.")
+            return 0
+        made = gaps.create_issues(data, model, args.tier, args.limit)
+        for m in made:
+            print(m.get("url") or f"FAILED {m['id']}: {m['error']}")
+        return 1 if any("error" in m for m in made) else 0
+    if action != "show":
+        print(f"unknown gaps action {action!r}: use show, snapshot or issues", file=sys.stderr)
+        return 2
+    if args.json:
+        write_json(args.json, model)
+    print(gaps.render_text(model, args.tier, args.protocol, args.limit))
+    return 0
+
+
+COMMANDS = {"gaps": cmd_gaps, "report": cmd_report, "schema": cmd_schema, "dashboard": cmd_dashboard, "check-config": cmd_check_config, "selftest": cmd_selftest, "trace": cmd_trace, "doctor": cmd_doctor, "render": cmd_render, "install-core": cmd_install_core,
             "apply-core": cmd_apply_core, "provision": cmd_provision, "program-sim": cmd_program_sim, "nat": cmd_nat, "persist-nat": cmd_persist_nat, "unpersist-nat": cmd_unpersist_nat, "up": cmd_up}
 
 
@@ -408,14 +440,20 @@ def main(argv=None, host=None) -> int:
     p.add_argument("--soak", help="report: soak register JSON (default: newest soak output in --data)")
     p.add_argument("--spec", help="report: spec-coverage scan JSON (default: newest scan in --data)")
     p.add_argument("--no-redact", action="store_true", help="report: keep IMSIs, keys and IPs (only for your own eyes)")
+    p.add_argument("--tier", default="homelab", choices=["blocker", "homelab", "lab", "later", "niche"], help="gaps: list items down to this tier (default homelab)")
+    p.add_argument("--protocol", help="gaps show: only this protocol (rrc, ngap, f1ap, e1ap, mac, revisit, register, doctor)")
+    p.add_argument("--limit", type=int, default=25, help="gaps: items per tier to print, or issues to open per run")
+    p.add_argument("--revisit", help="gaps/dashboard: path to docs/revisit.md (default: the one in this checkout)")
+    p.add_argument("--repo", default="JSalenger/ORAN", help="gaps/dashboard: GitHub repo that issue links point at")
+    p.add_argument("--create", action="store_true", help="gaps issues: really open the issues (default only counts them)")
     p.add_argument("--plugins", action="append", default=[], metavar="DIR", help="dashboard: extra folder of panel plugins (*.py and *.panel.json), repeatable")
     p.add_argument("--live", action="store_true", help="dashboard: add the live gNB view (/live), following --gnb-log and --metrics-json")
     p.add_argument("--metrics-json", help="dashboard --live: gNB JSON metrics file (metrics.enable_json: true), one report per line")
     p.add_argument("--replay", action="store_true", help="dashboard --live: read the files from their start (review a finished run) instead of only new lines")
     p.add_argument("--dry-run", action="store_true", help="print the privileged commands instead of running them")
     args = p.parse_args(argv)
-    if args.command == "dashboard":  # needs no homelab.toml
-        return cmd_dashboard(args, None, None)
+    if args.command in ("dashboard", "gaps"):  # need no homelab.toml
+        return COMMANDS[args.command](args, None, None)
     if args.command == "schema":  # needs no homelab.toml
         return cmd_schema(args, None, None)
     try:

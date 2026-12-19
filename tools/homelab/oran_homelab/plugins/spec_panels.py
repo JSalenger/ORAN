@@ -28,7 +28,7 @@ def message_pct(doc):
 
 
 class SpecGaps(Panel):
-    id, title, area, order = "spec-gaps", "Spec coverage", "spec", 10
+    id, title, area, order = "spec-coverage", "Spec coverage", "spec", 20
     description = "Which 3GPP messages and information elements the stack handles. Name-based scan: bench testing is the proof."
 
     def accepts(self, doc):
