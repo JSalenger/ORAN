@@ -20,6 +20,16 @@ def suite(store, sid):
     return next(s for s in history.suites(store.of_kind(db.REGISTER)) if s["id"] == sid)
 
 
+class RealFuzzRun(unittest.TestCase):
+    """fixtures/fuzz_real is the output of the nightly fuzz workflow's runner: 8 harnesses, ASan+UBSan, no findings."""
+
+    def test_loads_as_a_passing_fuzz_run(self):
+        s = suite(db.Store(os.path.join(os.path.dirname(DEMO), "fuzz_real")), "fuzz")
+        self.assertEqual(len(s["runs"]), 1)
+        self.assertTrue(s["runs"][0]["ok"])
+        self.assertEqual(s["runs"][0]["metrics"]["failures"], 0)
+
+
 class DemoData(unittest.TestCase):
     def setUp(self):
         self.store = db.Store(DEMO)
