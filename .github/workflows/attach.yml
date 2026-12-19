@@ -3,6 +3,9 @@ name: Simulated phone attach
 # Builds OCUDU (gNB), srsUE and Open5GS, attaches a simulated phone over a ZMQ virtual radio,
 # pings through the core and runs the ORAN attach tracer on the logs.
 on:
+  push:
+    branches: [main, "claude/**"]
+    paths: [ci/attach/**, tools/homelab/**, .github/workflows/attach.yml]
   pull_request:
     paths: [ci/attach/**, tools/homelab/**, .github/workflows/attach.yml]
   workflow_dispatch:
