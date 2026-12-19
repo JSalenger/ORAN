@@ -48,3 +48,12 @@ jobs:
         run: |
           files=$(git ls-files '*.cpp' '*.h')
           [ -z "$files" ] || clang-format --dry-run --Werror $files
+
+  spec-coverage-tool:
+    name: spec coverage tool tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unit tests
+        working-directory: tools/spec_coverage
+        run: python3 -m unittest discover -s tests -v
