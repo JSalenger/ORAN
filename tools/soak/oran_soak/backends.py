@@ -37,6 +37,8 @@ class Backend:
 
 
 class Tail:
+    MAX_KEPT = 300_000  # a warning storm (millions of lines) must not fill memory; the head is what the tracer needs
+
     def __init__(self, path):
         self.path, self.pos, self.all, self.partial = path, 0, [], ""
 
@@ -51,7 +53,8 @@ class Tail:
         data = self.partial + data
         lines = data.split("\n")
         self.partial = lines.pop()  # a half-written last line is held back until its newline arrives
-        self.all += lines
+        if len(self.all) < self.MAX_KEPT:
+            self.all += lines[:self.MAX_KEPT - len(self.all)]
         return lines
 
 

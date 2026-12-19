@@ -47,6 +47,7 @@ dir = "$WORK"
 ues = $UES
 pathloss_db = [$PL]
 sample_rate = 23.04e6
+realtime = true   # pace the uplink replies to 1 ms blocks; without it the gNB reads its rx faster than real time and floods RF overflow warnings
 [[stack]]
 name = "gnb"
 cmd = ["gnb", "-c", "/tmp/gnb-soak.yml"]
