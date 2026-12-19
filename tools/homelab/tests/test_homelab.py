@@ -225,3 +225,8 @@ class RealLogs(unittest.TestCase):
         self.assertIn("no_pdu_session_request", r.signatures)
         # The AMF logs "connection refused" when the gNB is shut down; that is not a failed SCTP connection.
         self.assertNotIn("sctp_failed", r.signatures)
+
+    def test_ue_nas_decode_failure_is_flagged(self):
+        from oran_homelab import trace as t
+        line = "2026-12-19T06:47:53.393074 [ASN1   ] [E] [    0] Decoding Failed (5GS tracking area identity list): Length (19) does not equal expected length 7"
+        self.assertIn("ue_nas_decode_failed", t.analyse([line]).signatures)

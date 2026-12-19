@@ -108,7 +108,7 @@ jobs:
         working-directory: tools/homelab
         run: |
           python3 -m oran_homelab trace -c ../../ci/attach/homelab.toml \
-            --gnb-log ../../ci/attach/out/gnb.log --core-log ../../ci/attach/out/core.log \
+            --gnb-log ../../ci/attach/out/gnb.log --core-log ../../ci/attach/out/core.log --core-log ../../ci/attach/out/ue.log \
             --json ../../ci/attach/out/trace.json | tee ../../ci/attach/out/trace.txt
           { echo '### Attach trace'; echo '```'; cat ../../ci/attach/out/trace.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 

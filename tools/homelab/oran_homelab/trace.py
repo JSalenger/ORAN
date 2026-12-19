@@ -51,6 +51,8 @@ SIGNATURES = [
     (r"Cannot find (SUCI|IMSI)|No (Subscription|Subscriber)", "imsi_not_provisioned", "AMF doesn't know this IMSI: run `provision`."),
     (r"MAC failure|Synch failure|Authentication failure", "auth_failure", "Ki/OPc on the SIM don't match the Open5GS subscriber."),
     (r"Registration reject\s*\[?(\d+)", "registration_reject", "Core rejected the registration; the number is the 5GMM cause (TS 24.501 9.11.3.2)."),
+    (r"Unable to unpack complete NAS pdu|Decoding Failed \(5GS", "ue_nas_decode_failed",
+     "The UE could not decode a NAS message from the core (seen with srsUE and a multi-TAC AMF config: keep one TAC)."),
     (r"UE did not request a PDU session", "no_pdu_session_request",
      "gNB released the UE because it never asked for a data session: APN/DNN mismatch or the phone did not finish registration."),
     (r"(?i)^(?!.*gNB-N2\[).*connection refused|SCTP.*(fail|abort)|Failed to establish N2 TNL connection", "sctp_failed",
