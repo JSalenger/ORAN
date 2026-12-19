@@ -172,7 +172,9 @@ jobs:
         run: |
           set +e +o pipefail
           show() { echo "::group::$1"; shift; "$@" 2>&1 | cut -c1-240; echo; echo "::endgroup::"; }
-          show "broker.log (tail)" tail -40 soak/broker.log
+          show "broker.log (everything but the periodic stats)" sh -c 'grep -v "broker: stats" soak/broker.log | head -80'
+          show "broker.log (stats, every 6th)" sh -c 'grep "broker: stats" soak/broker.log | awk "NR%6==1" | head -40'
+          show "gnb.log (head without overflow lines)" sh -c 'grep -v "overflow\|^ \|^$" soak/gnb.log | grep -v "^[a-z_]*:" | head -60 | cut -c1-200' 
           show "gnb.log (PRACH / random access / UE creation, head)" sh -c 'grep -iE "prach|rach|msg3|rar|ue_create|rnti" soak/gnb.log | cut -c1-200 | head -40'
           show "gnb.log (warnings and errors)" sh -c 'grep -E "\[(W|E)\]" soak/gnb.log | cut -d" " -f2- | cut -c1-160 | sort | uniq -c | sort -rn | head -40'
           for f in soak/ue*.log; do case "$f" in *.srs.log) continue;; esac; show "$f" grep -v "real-time priority" "$f"; done
