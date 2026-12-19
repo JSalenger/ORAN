@@ -53,7 +53,7 @@ def hardware(doctor_runs: list[tuple[dict, dict]]) -> dict:
         name = r.get("name", "?")
         h = hist[name]
         statuses = [s for _, s in h]
-        changes = sum(1 for a, b in zip(statuses, statuses[1:]) if a != b)
+        n_changes = sum(1 for a, b in zip(statuses, statuses[1:]) if a != b)
         since = h[-1][0]
         for t, s in reversed(h):
             if s != r.get("status"):
@@ -65,7 +65,7 @@ def hardware(doctor_runs: list[tuple[dict, dict]]) -> dict:
             "history": statuses[-HISTORY_LEN:], "same_since": since, "last_pass": last_pass,
             # Flapping: changed state at least 3 times within the visible history. Usually a loose cable or a USB link renegotiating.
             "flapping": sum(1 for a, b in zip(statuses[-HISTORY_LEN:], statuses[-HISTORY_LEN:][1:]) if a != b) >= 3,
-            "changes": changes})
+            "changes": n_changes})
     out = []
     titles = {gid: title for gid, title, _ in HW_GROUPS} | {"other": "Other checks"}
     for gid in [g for g, _, _ in HW_GROUPS] + ["other"]:
@@ -155,7 +155,8 @@ def suites(test_runs: list[tuple[dict, dict]]) -> list[dict]:
     out = []
     for sid, title in SUITES.items():
         items = by[sid]
-        rows, prev, prev_doc, last_ok_commit = [], None, None, None
+        rows: list[dict] = []
+        prev, prev_doc, last_ok_commit = None, None, None
         for run, doc in items:
             cur = _summarise(sid, doc)
             commit = doc.get("commit") if isinstance(doc.get("commit"), str) else None
@@ -197,7 +198,7 @@ def bench(bench_runs: list[tuple[dict, dict]]) -> dict:
         best = next((e for e in reversed(es) if e["result"] == "pass"), None)
         summary.append({"phone_model": name, "tries": len(es), "last_result": last["result"], "last_time": last["time"], "regression": worse,
                         "last_pass_commit": best["commit"] if best else None, "last_pass_time": best["time"] if best else None,
-                        "regression_commits": {"from": prev["commit"], "to": last["commit"]} if worse else None})
+                        "regression_commits": {"from": prev["commit"], "to": last["commit"]} if prev and worse else None})
     summary.sort(key=lambda s: s["phone_model"].lower())
     return {"entries": list(reversed(entries)), "phones": summary}
 
