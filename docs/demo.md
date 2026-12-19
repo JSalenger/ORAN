@@ -26,3 +26,13 @@ over-the-air note until a real over-the-air test has been done.
 
 The demo runs in `demo_data/runs/` use the dashboard's data-folder format (`kind`, `generated_at`, `label`), so they also
 work as a template for new data sources.
+
+## Hosting on GitHub Pages
+
+`.github/workflows/pages.yml` publishes the snapshot on every push to `main`, after each run of the simulated attach job,
+and on manual dispatch. It downloads the `attach-logs` artifact of the newest successful attach run on `main` and rebuilds the
+attach replay from those real logs (`demo_refresh.py --attach-gnb-log ... --attach-core-log ...`); if there is no run or the
+artifact expired it publishes the committed recording. Soak and fuzz panels still show the recorded or "no data" state
+until real runs are uploaded as artifacts.
+
+One-time setting: repo Settings > Pages > Build and deployment > Source = **GitHub Actions**.
