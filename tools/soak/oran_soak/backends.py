@@ -6,13 +6,24 @@ import re
 import signal
 import subprocess
 import time
+from typing import Any
 
 
 class Backend:
     def start_stack(self) -> None: ...
     def stop_stack(self) -> None: ...
-    def ue_attach(self, ue: int) -> tuple[bool, str]: ...
-    def ue_detach(self, ue: int) -> tuple[bool, str]: ...
+    def ue_attach(self, ue: int) -> tuple[bool, str]:
+        raise NotImplementedError
+
+    def ue_detach(self, ue: int) -> tuple[bool, str]:
+        raise NotImplementedError
+
+    passive = False
+
+    def observe(self, now_wall: float) -> tuple[list[str], list[tuple[str, int, str]]]:
+        """Passive backends return (new_lines, events); active ones have nothing to observe."""
+        return [], []
+
     def measure_mbps(self) -> float | None: ...
     def poll(self) -> list[tuple[str, str, str]]:
         """Return new (component, kind, detail) problems, e.g. a process that died."""
@@ -55,7 +66,10 @@ class ProcessBackend(Backend):
     def __init__(self, sc: dict):
         self.sc, self.dir = sc, sc.get("work", {}).get("dir", "/tmp/oran-soak")
         os.makedirs(self.dir, exist_ok=True)
-        self.stack, self.ues, self.tails, self.reported = {}, {}, {}, set()
+        self.stack: dict[str, Any] = {}
+        self.ues: dict[Any, Any] = {}
+        self.tails: dict[str, Any] = {}
+        self.reported: set[Any] = set()
 
     def _spawn(self, name, cmd, log):
         f = open(log, "w")
@@ -162,7 +176,9 @@ class MockBackend(Backend):
         self.detach_fail = m.get("detach_fail_rate", 0.02)
         self.crash_after_attaches = m.get("crash_after_attaches")
         self.drop_after_ues = m.get("throughput_drop_above_ues", 6)
-        self.up, self.n_attach, self.crashed, self.sent_crash, self.lines = set(), 0, False, False, []
+        self.up: set[int] = set()
+        self.lines: list[str] = []
+        self.n_attach, self.crashed, self.sent_crash = 0, False, False
 
     def start_stack(self): self.lines.append("NGSetupResponse")
     def stop_stack(self): pass
@@ -231,11 +247,18 @@ class TestModeBackend(Backend):
     def __init__(self, sc: dict):
         self.sc, self.dir = sc, sc.get("work", {}).get("dir", "/tmp/oran-soak")
         os.makedirs(self.dir, exist_ok=True)
-        self.proc, self.tail, self.last_seen, self.rate, self.nok, self.last_ok = None, None, {}, {}, {}, {}
-        self.hist = {}
+        self.proc: Any = None
+        self.tail: Any = None
+        self.last_seen: dict[Any, Any] = {}
+        self.rate: dict[Any, Any] = {}
+        self.nok: dict[Any, Any] = {}
+        self.last_ok: dict[Any, Any] = {}
+        self.hist: dict[Any, Any] = {}
         self.window_s = sc.get("testmode", {}).get("window_s", 10)
         self.logtail = Tail(sc.get("gnb", {}).get("logfile", ""))
-        self.events, self.reported, self.seen_ever = [], False, set()
+        self.events: list[Any] = []
+        self.reported = False
+        self.seen_ever: set[Any] = set()
         self.gone_after = sc.get("testmode", {}).get("gone_after_s", 2.5)
         self.nok_alarm = sc.get("testmode", {}).get("nok_pct_alarm", 5)
 
