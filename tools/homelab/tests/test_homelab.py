@@ -412,6 +412,51 @@ class PersistNat(unittest.TestCase):
         cfg.ue_subnet = "10.45.0.0/16; rm -rf /"
         self.assertTrue(any("ue_subnet" in e for e in validate(cfg)))
 
+
+FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures")
+
+
+def fixture_lines(name):
+    with open(os.path.join(FIXTURES, name)) as f:
+        return f.read().splitlines()
+
+
+class RealGnbLogs(unittest.TestCase):
+    def test_no_amf_log(self):
+        from oran_homelab import trace as t
+        r = t.analyse(fixture_lines("gnb_zmq_no_amf.log"))
+        self.assertEqual(r.stopped_before, "ng_setup")
+        self.assertFalse(r.complete)
+        self.assertEqual(r.signatures["sctp_socket_failed"]["count"], 6)
+        self.assertEqual(r.signatures["amf_unreachable"]["count"], 6)
+        self.assertIn("127.0.0.5:38412", r.signatures["amf_unreachable"]["example"])
+        self.assertNotIn("radio_underrun", r.signatures)
+        self.assertNotIn("registration_reject", r.signatures)
+
+    def test_no_amf_log_has_no_false_spec_gaps(self):
+        from oran_homelab import trace as t
+        self.assertEqual(t.analyse(fixture_lines("gnb_zmq_no_amf.log")).spec_gaps, [])
+
+    def test_port_busy_log(self):
+        from oran_homelab import trace as t
+        r = t.analyse(fixture_lines("gnb_zmq_port_busy.log"))
+        self.assertEqual(r.signatures["radio_port_in_use"]["count"], 4)
+        self.assertEqual(r.stopped_before, "ng_setup")
+        self.assertIn("pkill gnb", r.signatures["radio_port_in_use"]["hint"])
+
+    def test_trace_command_on_a_real_log(self):
+        host = FakeHost({"/tmp/gnb.log": "\n".join(fixture_lines("gnb_zmq_no_amf.log"))})
+        self.assertEqual(main(["trace", "-c", EXAMPLE], host=host), 1)
+
+    def test_zmq_render_matches_what_the_zmq_radio_accepts(self):
+        y = render_gnb(good_cfg(), zmq=True)
+        self.assertIn("tx_gain: 0\n", y)
+        self.assertIn("rx_gain: 0\n", y)
+        self.assertNotIn("otw_format", y)
+        b = render_gnb(good_cfg())
+        self.assertIn("otw_format: sc12", b)
+        self.assertIn("tx_gain: 70", b)
+
 FIND_LIME = """######################################################
 ##     Soapy SDR -- the SDR abstraction library     ##
 ######################################################
