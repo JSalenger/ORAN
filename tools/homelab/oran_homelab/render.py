@@ -102,10 +102,17 @@ log:
   rrc_level: info
   ngap_level: info
 
+# Captures feed `oran-homelab ladder` (per-UE message ladder). NGAP is on by default; the others only cost a little disk.
 pcap:
-  mac_enable: false
+  mac_enable: true
+  mac_type: dlt
+  mac_filename: /tmp/gnb_mac.pcap
   ngap_enable: true
   ngap_filename: /tmp/gnb_ngap.pcap
+  f1ap_enable: true
+  f1ap_filename: /tmp/gnb_f1ap.pcap
+  e1ap_enable: true
+  e1ap_filename: /tmp/gnb_e1ap.pcap
 """
     return out
 

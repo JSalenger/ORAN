@@ -8,6 +8,8 @@ import json
 import re
 from dataclasses import dataclass, field
 
+from .schemas import SCHEMA_VERSION
+
 # Ordered attach stages. Each is (id, title, regex over a log line, what it means if the attach stops BEFORE it).
 STAGES = [
     ("ng_setup", "NG Setup with AMF", r"NGSetupResponse",
@@ -138,6 +140,8 @@ def format_report(r: Report) -> str:
 
 def to_json(r: Report) -> str:
     return json.dumps({
+        "kind": "trace",
+        "schema_version": SCHEMA_VERSION,
         "complete": r.complete,
         "furthest_stage": r.furthest,
         "stopped_before": r.stopped_before,

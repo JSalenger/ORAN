@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "oran-spec_coverage-1",
+  "title": "spec_coverage scan output",
+  "type": "object",
+  "required": [
+    "kind",
+    "schema_version",
+    "source",
+    "items",
+    "summary"
+  ],
+  "properties": {
+    "kind": {
+      "const": "spec_coverage"
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "generated_at": {
+      "type": "string"
+    },
+    "source": {
+      "type": "object"
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "protocol",
+          "kind",
+          "status"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "protocol": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "implemented",
+              "test_only",
+              "packed_unused",
+              "missing",
+              "out_of_scope"
+            ]
+          }
+        }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "total"
+        ],
+        "properties": {
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "tool": {
+      "type": "object"
+    },
+    "label": {
+      "type": "string"
+    }
+  }
+}

@@ -112,6 +112,19 @@ jobs:
             --json ../../ci/attach/out/trace.json | tee ../../ci/attach/out/trace.txt
           { echo '### Attach trace'; echo '```'; cat ../../ci/attach/out/trace.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Draw the per-UE attach ladder from the pcaps
+        if: always()
+        shell: bash
+        working-directory: tools/homelab
+        run: |
+          out=../../ci/attach/out
+          ls -l $out/*.pcap || echo "no pcaps were written"
+          pcaps=(); for f in $out/gnb_*.pcap; do [ -e "$f" ] && pcaps+=(--pcap "$f"); done
+          # Not a gate yet: the pcap decoder has not been checked against real OCUDU captures before. The text is shown either way.
+          python3 -m oran_homelab ladder "${pcaps[@]}" --gnb-log $out/gnb.log --core-log $out/core.log \
+            --json $out/ladder.json --svg-dir $out/ladder | tee $out/ladder.txt || true
+          { echo '### Attach ladder'; echo '```'; head -c 20000 $out/ladder.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:

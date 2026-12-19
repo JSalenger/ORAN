@@ -31,6 +31,21 @@ jobs:
           done
           exit $status
 
+  package:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: pip install and smoke test the single entry point
+        run: |
+          python -m venv /tmp/venv && /tmp/venv/bin/pip install .
+          cd /tmp && /tmp/venv/bin/oran-homelab schema trace >/dev/null
+          /tmp/venv/bin/oran-homelab spec-coverage --version
+          /tmp/venv/bin/oran-homelab soak --help >/dev/null
+          /tmp/venv/bin/oran-homelab report -c none.toml --gnb-log /dev/null --out /tmp/r.zip
+
   lint:
     runs-on: ubuntu-24.04
     steps:

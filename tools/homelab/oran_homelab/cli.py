@@ -5,13 +5,17 @@ import json
 import os
 import re
 import shlex
+import subprocess
 import sys
 from datetime import datetime, timezone
 
 from . import doctor as doc
 from .config import load, validate
+from .schemas import SCHEMA_VERSION
 from .render import OPEN5GS_FILES, patch_open5gs, render_gnb, render_srsue
 from . import sim as simtools
+from . import report as rep
+from . import schemas
 from . import trace as tr
 from .system import Host
 
@@ -35,6 +39,17 @@ def now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def git_commit() -> str | None:
+    """Commit the tools are running from (CI sha, else the checkout's HEAD), so the dashboard can say which commit a result belongs to."""
+    sha = os.environ.get("GITHUB_SHA")
+    if not sha:
+        try:
+            sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=os.path.dirname(os.path.abspath(__file__)), capture_output=True, text=True, timeout=5).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            return None
+    return sha if re.fullmatch(r"[0-9a-f]{7,40}", sha or "") else None
+
+
 def write_json(path: str, data: dict) -> None:
     with open(path, "w") as f:
         json.dump(data, f, indent=2)
@@ -45,12 +60,16 @@ def detect_uplink(host) -> str:
     return m.group(1) if m else ""
 
 
+def doctor_doc(results) -> dict:
+    return {"kind": "doctor", "schema_version": SCHEMA_VERSION, "generated_at": now_iso(), "commit": git_commit(),
+            "results": [{"status": r.status, "name": r.name, "msg": r.msg, "fix": r.fix} for r in results]}
+
+
 def cmd_doctor(args, cfg, ctx) -> int:
     results = doc.run_all(ctx.host, cfg)
     print(doc.format_results(results))
     if args.json:
-        write_json(args.json, {"kind": "doctor", "generated_at": now_iso(),
-                               "results": [{"status": r.status, "name": r.name, "msg": r.msg, "fix": r.fix} for r in results]})
+        write_json(args.json, doctor_doc(results))
         print(f"\nwrote {args.json}")
     return 1 if any(r.status == doc.FAIL for r in results) else 0
 
@@ -260,9 +279,22 @@ def cmd_trace(args, cfg, ctx) -> int:
     rep = tr.analyse(lines)
     print(tr.format_report(rep))
     if args.json:
-        write_json(args.json, {**json.loads(tr.to_json(rep)), "generated_at": now_iso()})
+        write_json(args.json, {**json.loads(tr.to_json(rep)), "generated_at": now_iso(), "suite": "ci_attach", "commit": git_commit()})
         print(f"\nwrote {args.json}")
     return 0 if rep.complete else 1
+
+
+def cmd_bench(args, cfg, ctx) -> int:
+    """Records a manual phone test into the dashboard's data folder (same record the dashboard's form writes)."""
+    from . import history
+    data = {"phone_model": args.phone, "result": args.result, "notes": args.notes, "commit": args.commit or git_commit(), "band": args.band}
+    try:
+        rid = history.record_bench(os.path.expanduser(args.data), data)
+    except (history.BenchError, OSError) as e:
+        print(f"cannot record: {e}", file=sys.stderr)
+        return 2
+    print(f"recorded {rid} in {args.data}")
+    return 0
 
 
 def cmd_selftest(args, cfg, ctx) -> int:
@@ -299,23 +331,162 @@ def cmd_selftest(args, cfg, ctx) -> int:
     return cmd_trace(args, cfg, ctx)
 
 
+def cmd_report(args, cfg, ctx) -> int:
+    """Bundles doctor, trace, soak, spec-coverage and logs into a redacted zip plus a standalone report.html."""
+    host = ctx.host
+    sections: dict = {}
+    if cfg is not None:
+        sections["doctor"] = doctor_doc(doc.run_all(host, cfg))
+    logs: dict[str, str] = {}
+    for i, path in enumerate([args.gnb_log] + list(args.core_log)):
+        text = host.read(os.path.expanduser(path))
+        if text is not None:
+            logs[f"{i}-{os.path.basename(path) or 'log'}"] = text
+    gnb_text = logs.get(f"0-{os.path.basename(args.gnb_log)}")
+    if gnb_text is not None:
+        lines = [ln for t in logs.values() for ln in t.splitlines()]
+        sections["trace"] = {**json.loads(tr.to_json(tr.analyse(lines))), "generated_at": now_iso()}
+    else:
+        sections["trace"] = rep.newest_of_kind(args.data, "trace")
+    sections["soak"] = rep.load_json(args.soak) if args.soak else rep.newest_of_kind(args.data, "soak")
+    sections["spec_coverage"] = rep.load_json(args.spec) if args.spec else rep.newest_of_kind(args.data, "spec_coverage")
+    out = rep.build(sections, logs, cfg, redact=not args.no_redact)
+    zip_path = os.path.expanduser(args.out) if args.out else os.path.join(OUT_DIR, "reports", f"oran-report-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}.zip")
+    os.makedirs(os.path.dirname(os.path.abspath(zip_path)), exist_ok=True)
+    rep.write_zip(zip_path, out["files"])
+    html_path = os.path.splitext(zip_path)[0] + ".html"
+    with open(html_path, "w", encoding="utf-8") as f:
+        f.write(out["html"])
+    for kind, m in out["manifest"]["sections"].items():
+        print(f"{kind:<14} {m['status']}" + (f" ({m['note']})" if m.get("note") else ""))
+    counts = out["manifest"]["redaction"]["counts"]
+    print("redacted: " + (", ".join(f"{k} x{v}" for k, v in sorted(counts.items())) or "nothing found") if not args.no_redact else "NOT redacted (--no-redact)")
+    print(f"wrote {zip_path}\nwrote {html_path}")
+    return 0
+
+
+def cmd_schema(args, cfg, ctx) -> int:
+    """`schema` lists the output kinds; `schema KIND` prints its JSON schema; `schema validate FILE` checks an output file."""
+    rest = args.rest
+    if rest[:1] == ["validate"]:
+        if len(rest) != 2:
+            print("usage: oran-homelab schema validate FILE", file=sys.stderr)
+            return 2
+        try:
+            with open(os.path.expanduser(rest[1]), encoding="utf-8") as f:
+                problems = schemas.validate(json.load(f))
+        except (OSError, ValueError) as e:
+            print(f"cannot read {rest[1]}: {e}", file=sys.stderr)
+            return 2
+        print("\n".join(problems) if problems else "valid")
+        return 1 if problems else 0
+    if not rest:
+        print("\n".join(f"{k}  (schema_version {schemas.SCHEMA_VERSION})" for k in schemas.KINDS))
+        return 0
+    try:
+        print(json.dumps(schemas.load_schema(rest[0]), indent=2))
+    except KeyError as e:
+        print(e.args[0], file=sys.stderr)
+        return 2
+    return 0
+
+
+def cmd_ladder(args, cfg, ctx) -> int:
+    """Per-UE message ladder from the gNB pcaps and logs; exit 1 when any UE or setup failed."""
+    import glob
+    from . import ladder
+    from .ladder_svg import render_ue
+    pcaps = [os.path.expanduser(p) for p in args.pcap] or sorted(glob.glob("/tmp/gnb_*.pcap"))
+    read = lambda path: open(os.path.expanduser(path), encoding="utf-8", errors="replace").read().splitlines() if os.path.exists(os.path.expanduser(path)) else None  # noqa: E731
+    gnb = read(args.gnb_log)
+    cores = [x for x in (read(p) for p in args.core_log) if x]
+    if not pcaps and not gnb:
+        print("No pcaps or gNB log found. Enable the pcap section in the gNB config (`oran-homelab render` does) and pass --pcap FILE (repeatable) or --gnb-log.", file=sys.stderr)
+        return 2
+    try:
+        doc = ladder.build(pcaps=pcaps, gnb_log=gnb, core_logs=cores, log_utc_offset_hours=args.log_utc_offset)
+    except (OSError, ValueError) as e:
+        print(f"cannot read capture: {e}", file=sys.stderr)
+        return 2
+    print(ladder.format_text(doc))
+    if args.json:
+        write_json(args.json, {**doc, "generated_at": now_iso()})
+        print(f"\nwrote {args.json}")
+    if args.svg_dir:
+        os.makedirs(args.svg_dir, exist_ok=True)
+        for u in doc["ues"]:
+            path = os.path.join(args.svg_dir, f"ue{u['index']}.svg")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(render_ue(doc, u))
+            print(f"wrote {path}")
+    return 1 if doc["summary"]["failed"] or not doc["summary"]["ues"] else 0
+
+
 def cmd_dashboard(args, cfg, ctx) -> int:
     """Serves the diagnostics dashboard over a folder of tool JSON outputs (trace/doctor/soak/spec-coverage)."""
     from . import dashboard
-    return dashboard.serve(os.path.expanduser(args.data), args.host, args.port)
+    routes = []
+    if args.live:
+        from .live_panel import LivePanel
+        routes.append(LivePanel.from_files(os.path.expanduser(args.gnb_log), os.path.expanduser(args.metrics_json) if args.metrics_json else None, args.replay))
+        print(f"Live gNB view at /live: following {args.gnb_log}" + (f" and {args.metrics_json}" if args.metrics_json else " (no --metrics-json, so no RSRP/SNR/BLER/throughput)") + (" from the start" if args.replay else ""))
+    return dashboard.serve(os.path.expanduser(args.data), args.host, args.port, args.plugins, routes, args.revisit, args.repo)
 
 
-COMMANDS = {"dashboard": cmd_dashboard, "check-config": cmd_check_config, "selftest": cmd_selftest, "trace": cmd_trace, "doctor": cmd_doctor, "render": cmd_render, "install-core": cmd_install_core,
+
+def cmd_gaps(args, cfg, ctx) -> int:
+    """What the gNB is missing. Actions: show (default), snapshot (append totals to gaps-history.jsonl), issues (open GitHub issues)."""
+    from . import gaps
+    data = os.path.expanduser(args.data)
+    if not os.path.isdir(data):
+        print(f"{data} is not a folder. Put spec_coverage scan JSON (and trace/doctor JSON) there, or pass --data.", file=sys.stderr)
+        return 2
+    action = args.rest[0] if args.rest else "show"
+    model = gaps.build(data, args.revisit, args.repo)
+    if action == "snapshot":
+        line = gaps.snapshot(data, args.revisit)
+        print(json.dumps(line) if line else "No change since the last snapshot.")
+        return 0
+    if action == "issues":
+        if not args.create:
+            todo = [i for i in model["items"] if i["issue"]["state"] == "none" and {t["id"]: t["rank"] for t in model["tiers"]}[i["tier"]] <= {t["id"]: t["rank"] for t in model["tiers"]}[args.tier]]
+            print(f"{len(todo)} item(s) in tier {args.tier} or above have no issue yet. Add --create to open them on {args.repo} (needs `gh auth login`), {args.limit} at a time.")
+            return 0
+        made = gaps.create_issues(data, model, args.tier, args.limit)
+        for m in made:
+            print(m.get("url") or f"FAILED {m['id']}: {m['error']}")
+        return 1 if any("error" in m for m in made) else 0
+    if action != "show":
+        print(f"unknown gaps action {action!r}: use show, snapshot or issues", file=sys.stderr)
+        return 2
+    if args.json:
+        write_json(args.json, model)
+    print(gaps.render_text(model, args.tier, args.protocol, args.limit))
+    return 0
+
+
+COMMANDS = {"ladder": cmd_ladder, "bench": cmd_bench, "gaps": cmd_gaps, "report": cmd_report, "schema": cmd_schema, "dashboard": cmd_dashboard, "check-config": cmd_check_config, "selftest": cmd_selftest, "trace": cmd_trace, "doctor": cmd_doctor, "render": cmd_render, "install-core": cmd_install_core,
             "apply-core": cmd_apply_core, "provision": cmd_provision, "program-sim": cmd_program_sim, "nat": cmd_nat, "persist-nat": cmd_persist_nat, "unpersist-nat": cmd_unpersist_nat, "up": cmd_up}
 
 
 def main(argv=None, host=None) -> int:
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if argv[:1] == ["soak"]:  # sibling tools behind the one entry point
+        from oran_soak.cli import main as soak_main
+        return soak_main(argv[1:])
+    if argv[:1] == ["spec-coverage"]:
+        from spec_coverage.cli import main as spec_main
+        return spec_main(argv[1:])
     p = argparse.ArgumentParser(prog="oran-homelab", description="USRP B210 + Open5GS + OCUDU gNB homelab tooling")
-    p.add_argument("command", choices=COMMANDS)
+    p.add_argument("command", choices=[*COMMANDS, "soak", "spec-coverage"])
+    p.add_argument("rest", nargs="*", help="schema: KIND, or `validate FILE`")
     p.add_argument("-c", "--config", default="homelab.toml")
     p.add_argument("--gnb-log", default="/tmp/gnb.log", help="trace: gNB log file")
     p.add_argument("--core-log", action="append", default=[], help="trace: extra core log, e.g. /var/log/open5gs/amf.log (repeatable)")
     p.add_argument("--json", help="trace/doctor: also write the machine-readable report here")
+    p.add_argument("--pcap", action="append", default=[], help="ladder: gNB pcap (ngap/f1ap/e1ap/mac), repeatable; default /tmp/gnb_*.pcap")
+    p.add_argument("--svg-dir", help="ladder: also write one SVG ladder per UE into this folder")
+    p.add_argument("--log-utc-offset", type=float, default=0.0, help="ladder: hours the logs' local clock is ahead of UTC (only needed with logs and no pcap)")
     p.add_argument("--timeout", type=int, default=40, help="selftest: seconds to wait for the attach")
     p.add_argument("--sim-index", type=int, default=0, help="program-sim: which [[sim]] entry to write (0 is the first)")
     p.add_argument("--reader", type=int, default=0, help="program-sim: PC/SC reader number")
@@ -324,13 +495,39 @@ def main(argv=None, host=None) -> int:
     p.add_argument("--data", default=os.path.join(OUT_DIR, "runs"), help="dashboard: folder of tool JSON outputs to show")
     p.add_argument("--host", default="127.0.0.1", help="dashboard: address to listen on (default this machine only)")
     p.add_argument("--port", type=int, default=8765, help="dashboard: port")
+    p.add_argument("--out", help="report: where to write the .zip (the .html goes beside it; default ~/.oran-homelab/reports/)")
+    p.add_argument("--soak", help="report: soak register JSON (default: newest soak output in --data)")
+    p.add_argument("--spec", help="report: spec-coverage scan JSON (default: newest scan in --data)")
+    p.add_argument("--no-redact", action="store_true", help="report: keep IMSIs, keys and IPs (only for your own eyes)")
+    p.add_argument("--tier", default="homelab", choices=["blocker", "homelab", "lab", "later", "niche"], help="gaps: list items down to this tier (default homelab)")
+    p.add_argument("--protocol", help="gaps show: only this protocol (rrc, ngap, f1ap, e1ap, mac, revisit, register, doctor)")
+    p.add_argument("--limit", type=int, default=25, help="gaps: items per tier to print, or issues to open per run")
+    p.add_argument("--revisit", help="gaps/dashboard: path to docs/revisit.md (default: the one in this checkout)")
+    p.add_argument("--repo", default="JSalenger/ORAN", help="gaps/dashboard: GitHub repo that issue links point at")
+    p.add_argument("--create", action="store_true", help="gaps issues: really open the issues (default only counts them)")
+    p.add_argument("--phone", help="bench: phone model, e.g. \"Pixel 8\"")
+    p.add_argument("--result", choices=["pass", "partial", "fail"], help="bench: how the test went")
+    p.add_argument("--notes", default="", help="bench: what you saw (band, signal, what broke)")
+    p.add_argument("--commit", help="bench: gNB commit tested (default: this checkout's HEAD)")
+    p.add_argument("--band", help="bench: band or ARFCN used")
+    p.add_argument("--plugins", action="append", default=[], metavar="DIR", help="dashboard: extra folder of panel plugins (*.py and *.panel.json), repeatable")
+    p.add_argument("--live", action="store_true", help="dashboard: add the live gNB view (/live), following --gnb-log and --metrics-json")
+    p.add_argument("--metrics-json", help="dashboard --live: gNB JSON metrics file (metrics.enable_json: true), one report per line")
+    p.add_argument("--replay", action="store_true", help="dashboard --live: read the files from their start (review a finished run) instead of only new lines")
     p.add_argument("--dry-run", action="store_true", help="print the privileged commands instead of running them")
     args = p.parse_args(argv)
-    if args.command == "dashboard":  # needs no homelab.toml
-        return cmd_dashboard(args, None, None)
+    if args.command == "bench" and not (args.phone and args.result):
+        p.error("bench needs --phone and --result")
+    if args.command in ("dashboard", "gaps", "bench", "ladder"):  # need no homelab.toml
+        return COMMANDS[args.command](args, None, None)
+    if args.command == "schema":  # needs no homelab.toml
+        return cmd_schema(args, None, None)
     try:
         cfg = load(args.config)
     except OSError as e:
+        if args.command == "report":
+            print(f"note: {args.config} not readable, the report will have no doctor section.", file=sys.stderr)
+            return cmd_report(args, None, Ctx(host or Host(), args.dry_run))
         print(f"cannot read {args.config}: {e}. Copy homelab.example.toml to homelab.toml.", file=sys.stderr)
         return 2
     if args.command in ("render", "apply-core", "provision", "program-sim", "persist-nat", "up"):

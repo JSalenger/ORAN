@@ -1,0 +1,30 @@
+{
+  "suite": "soak",
+  "commit": "44444444a1b2c3d4e5f60718293a4b5c6d7e8f90",
+  "generated_at": "2026-12-16T03:00:00Z",
+  "stages": [],
+  "signatures": {},
+  "failures": [
+    {
+      "kind": "attach_timeout",
+      "component": "ue",
+      "detail": "UE 2 got no RRCSetup within 10 s",
+      "count": 6,
+      "t_s": 1200,
+      "ue": 2
+    }
+  ],
+  "soak": {
+    "duration_s": 3600.0,
+    "seed": 3,
+    "ues": 4,
+    "attach_attempts": 40,
+    "attach_ok": 34,
+    "attach_success_rate": 0.85,
+    "detach_attempts": 40,
+    "detach_ok": 34,
+    "mbps_min": 3.0,
+    "mbps_median": 40.5,
+    "mbps_max": 52.65
+  }
+}

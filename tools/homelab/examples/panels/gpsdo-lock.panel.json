@@ -1,0 +1,11 @@
+{
+  "schema": "oran-panel/1", "id": "gpsdo-lock", "title": "GPSDO lock", "area": "clock", "order": 10,
+  "description": "Lock state of the external GPS-disciplined oscillator.",
+  "match": {"kind": "clock_status"},
+  "stale_after_hours": 72,
+  "health": {"path": "state", "ok": ["locked"], "warn": ["holdover"], "fail": ["unlocked"]},
+  "summary": "{state}, {satellites} satellites",
+  "metrics": [{"label": "Satellites", "path": "satellites"}, {"label": "Offset", "path": "offset_ppb", "unit": "ppb"}],
+  "series": [{"title": "Satellites over time", "path": "satellites"}],
+  "hint": "Check the GPS antenna has sky view and the 10 MHz cable is seated."
+}

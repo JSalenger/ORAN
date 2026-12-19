@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ORAN missing features</title>
+<style>
+:root{--bg:#fff;--fg:#1d2433;--mut:#5b6577;--line:#d9dee7;--card:#f6f8fb;--c0:#b42318;--c1:#a15c00;--c2:#2557b8;--c3:#5b6577;--c4:#8b94a5;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#12161d;--fg:#e6e9ef;--mut:#9aa4b5;--line:#2b3340;--card:#1a202a;--c0:#f2766b;--c1:#e5a54b;--c2:#7aa7ff;--c3:#9aa4b5;--c4:#6b7486}}
+*{box-sizing:border-box}body{margin:0;font:15px/1.45 system-ui,sans-serif;background:var(--bg);color:var(--fg)}
+header{padding:12px 20px;border-bottom:1px solid var(--line);display:flex;gap:16px;align-items:baseline;flex-wrap:wrap}
+header h1{font-size:18px;margin:0}small,.mut{color:var(--mut)}a{color:var(--c2)}
+main{max-width:1200px;margin:auto;padding:20px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px}
+.tier{cursor:pointer;text-align:left;font:inherit;color:inherit}.tier[aria-pressed=true]{outline:2px solid var(--c2)}
+.tier b{display:block;font-size:26px;font-variant-numeric:tabular-nums}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+select,input{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:4px 8px}
+table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:5px 8px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--mut);font-weight:600}
+td.n{text-align:right;font-variant-numeric:tabular-nums}
+.t{display:inline-block;padding:0 7px;border-radius:10px;border:1px solid currentColor;font-size:12px}
+.k0{color:var(--c0)}.k1{color:var(--c1)}.k2{color:var(--c2)}.k3{color:var(--c3)}.k4{color:var(--c4)}
+h2{font-size:16px;margin:18px 0 8px}code{font:12.5px ui-monospace,monospace}
+svg text{fill:var(--mut);font-size:11px}
+</style>
+</head>
+<body>
+<header><h1>Missing features</h1><small id="src"></small><small id="upd"></small><a href="/">All runs</a></header>
+<main>
+  <div class="cards" id="tiers"></div>
+  <div class="card"><h2 style="margin-top:0">Trend across scans</h2><div id="trend"></div></div>
+  <h2>Gaps</h2>
+  <div class="row"><select id="proto" aria-label="Protocol"></select><select id="srcsel" aria-label="Source"></select><input id="q" type="search" placeholder="Filter by name" aria-label="Filter"><span class="mut" id="count"></span></div>
+  <div id="list"></div>
+  <p class="mut" id="foot"></p>
+</main>
+<script src="/static/gaps.js"></script>
+</body>
+</html>

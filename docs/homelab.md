@@ -27,9 +27,12 @@ Use `--dry-run` to print every privileged command without running it.
 | `program-sim` | writes a `[[sim]]` to a sysmocom card with pySim, then adds the same subscriber to Open5GS (see below) |
 | `provision` | adds each `[[sim]]` to the Open5GS database with `open5gs-dbctl` (IMSI, Ki, OPc, APN) |
 | `nat` | enables IP forwarding, creates `ogstun` if missing, adds MASQUERADE and FORWARD rules for the UE subnet |
+| `report` | one redacted support archive (`.zip`) plus a standalone `report.html`: doctor, attach trace, newest soak and spec-coverage outputs, log tails. IMSI/IMEI, keys, secrets, IPs and MACs are replaced by stable placeholders (`IMSI-1`, `IP-2`). `--no-redact` keeps them. Flags: `--out`, `--soak`, `--spec`, `--gnb-log`, `--core-log` |
+| `schema` | `schema` lists output kinds, `schema KIND` prints a versioned JSON schema, `schema validate FILE` checks a diagnostic output |
 | `trace` | reads the gNB log (and optional Open5GS logs) and prints how far a phone attach got, the likely cause where it stopped, known failure signatures, and possible unsupported spec features. `--json out.json` writes a machine-readable report |
 | `selftest` | hardware-free test: renders ZMQ configs, starts the gNB and srsUE (from srsRAN_4G) against local Open5GS, waits, then runs `trace`. Exits 1 if the attach did not complete |
 | `check-config` | renders the gNB config and has `gnb --check_config` validate it without opening the radio, then explains any rejection in plain language (needs a `gnb` built from the JSalenger/ocudu fork) |
+| `gaps` | what the gNB is still missing, ranked by how much it matters: `gaps` (list), `gaps snapshot`, `gaps issues [--create]`. See [Missing features](#missing-features) |
 | `dashboard` | serves a local web page over a folder of JSON outputs (`trace --json`, `doctor --json`, `spec_coverage scan --json`, `oran-soak --json`, the fuzz importer): spec coverage by protocol, failures by stage and signature with example log lines, and diffs between two runs. See [Diagnostics dashboard](#diagnostics-dashboard) |
 | `up` | all of the above in order, runs the doctor, then starts `gnb` (refuses if any check fails) |
 
@@ -107,6 +110,8 @@ against a mock device, never real hardware, so the B210 stays the supported path
 
 ## Diagnostics dashboard
 
+The dashboard opens on an overview with one health status for the whole setup (radio, clock, core, gNB, UEs, tests, spec gaps, host). New data sources plug in as panels without editing the dashboard: see [Dashboard panels and plugins](dashboard-plugins.md).
+
 ```
 python3 -m oran_homelab doctor --json ~/.oran-homelab/runs/doctor-1.json
 python3 -m oran_homelab trace  --json ~/.oran-homelab/runs/attach-1.json
@@ -120,3 +125,55 @@ falling back to the file's modification time. The page shows trends over time, o
 diffs two runs of the same kind (stage progress, signature counts, new and resolved failures, spec items whose status changed).
 It listens on this machine only unless you pass `--host`; it has no login and shows raw log lines, so keep it off untrusted networks.
 It uses only the Python standard library and loads nothing from the internet.
+
+## Install and support reports
+
+```sh
+pip install .                  # from the repo root; one command, `oran-homelab`
+oran-homelab doctor --json runs/doctor.json
+oran-homelab soak scenarios/mock.toml --json runs/soak.json     # tools/soak, via the same entry point
+oran-homelab spec-coverage scan ../ocudu --json runs/spec.json  # tools/spec_coverage
+oran-homelab report --data runs --out support.zip               # support.zip + support.html
+```
+
+Every diagnostic JSON carries `kind` and `schema_version`; schemas ship in the package
+(`oran_homelab/schemas/<kind>-<version>.schema.json`). A breaking change bumps the version and adds a new schema
+file, so archived reports stay checkable. Redaction is pattern based: read an archive before sending it outside your organisation.
+
+## Missing features
+
+One list of everything the gNB lacks, so you do not have to remember it. It merges the newest spec coverage scan
+(message level and IE level), `docs/revisit.md`, the newest failure register run and the newest doctor run in the runs
+folder. Every item gets a tier:
+
+| tier | meaning |
+|---|---|
+| `blocker` | blocks a phone attach or data path (a failed doctor check, an attach that stops, an untested hardware path) |
+| `homelab` | matters for a homelab gNB |
+| `lab` | matters for a lab or research customer (mobility, trace, beam management) |
+| `later` | enterprise or later |
+| `niche` | multicast, relay, sidelink, satellite: probably never |
+
+```bash
+python3 -m oran_homelab gaps --data docs/spec-coverage              # blockers and homelab items, grouped by area
+python3 -m oran_homelab gaps --tier niche --protocol ngap --limit 50 # everything for one protocol
+python3 -m oran_homelab dashboard --data docs/spec-coverage         # then open http://127.0.0.1:8765/gaps
+```
+
+- **Tiers** come from `oran_homelab/catalog/gap_rules.json` (first matching rule wins) and from the phone-attach seed
+  findings in the scan. In `docs/revisit.md`, add `<!-- tier: homelab -->` inside an item to set its tier.
+- **Trend:** the page and `/api/gaps/trend` draw open items per tier and per protocol for every scan in the runs
+  folder. `gaps snapshot` appends today's totals (all sources) to `gaps-history.jsonl`; run it from cron or after a scan.
+- **Auto-update:** drop a new scan JSON in the runs folder (or edit `revisit.md`) and the open page reloads within 15 s.
+- **GitHub issues:** each item links to its issue. Items with none link to a prefilled "new issue" page, nothing is
+  created until you submit it. `gaps issues` counts items without an issue, and `gaps issues --create --tier homelab
+  --limit 20` opens them with the `gh` CLI and records them in `gap-issues.json` in the runs folder (hand-edit that
+  file to link an existing issue: `{"revisit/hardware": 42}`). `--repo` changes the target repository.
+- **Dashboard panel:** `oran_homelab/plugins/gaps.py` is the "Missing features" panel (area `spec`) for the panel
+  overview described in [dashboard-plugins.md](dashboard-plugins.md). Table cells with an `href` are links.
+
+The scanner is name-based, so a gap is "where to look", and bench testing is the proof.
+
+The overview rolls every panel up into one health level. Hardware and environment health (from the doctor, with history), test history
+with regression flags between commits, and manual phone bench tests (`oran-homelab bench`) are described in
+[dashboard-plugins.md](dashboard-plugins.md).
