@@ -23,7 +23,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     && rm -rf /var/lib/apt/lists/*
 ARG SRSRAN_4G_REF=release_25_10
 RUN git clone --depth 1 --branch ${SRSRAN_4G_REF} https://github.com/srsran/srsRAN_4G /srs
-RUN cmake -S /srs -B /srs/build -DCMAKE_BUILD_TYPE=Release -DENABLE_SRSENB=OFF -DENABLE_SRSEPC=OFF -DAUTO_DETECT_ISA=OFF -DENABLE_AVX512=OFF -DGCC_ARCH=x86-64-v3 \
+RUN cmake -S /srs -B /srs/build -DCMAKE_BUILD_TYPE=Release -DENABLE_SRSENB=OFF -DENABLE_SRSEPC=OFF -DENABLE_AVX512=OFF -DGCC_ARCH=x86-64-v3 \
     -DENABLE_ZEROMQ=ON -DENABLE_UHD=OFF -DENABLE_BLADERF=OFF -DENABLE_SOAPYSDR=OFF -DBUILD_TESTING=OFF \
     && cmake --build /srs/build --target srsue -j"$(nproc)"
 RUN cmake --install /srs/build --prefix /opt/srs >/dev/null
