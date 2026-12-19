@@ -1,0 +1,316 @@
+"""oran-homelab command line."""
+
+import argparse
+import os
+import re
+import shlex
+import sys
+
+from . import doctor as doc
+from .config import load, validate
+from .render import OPEN5GS_FILES, patch_open5gs, render_gnb, render_srsue
+from . import sim as simtools
+from . import trace as tr
+from .system import Host
+
+OUT_DIR = os.path.expanduser("~/.oran-homelab")
+
+
+class Ctx:
+    def __init__(self, host, dry_run: bool):
+        self.host, self.dry = host, dry_run
+
+    def sudo(self, cmd: list[str], stdin: str | None = None) -> bool:
+        full = cmd if os.geteuid() == 0 else ["sudo"] + cmd
+        print("+", shlex.join(full))
+        if self.dry:
+            return True
+        import subprocess
+        return subprocess.run(full, input=stdin, text=True).returncode == 0
+
+
+def detect_uplink(host) -> str:
+    m = re.search(r"dev\s+(\S+)", host.run(["ip", "route", "get", "1.1.1.1"]).out)
+    return m.group(1) if m else ""
+
+
+def cmd_doctor(args, cfg, ctx) -> int:
+    results = doc.run_all(ctx.host, cfg)
+    print(doc.format_results(results))
+    return 1 if any(r.status == doc.FAIL for r in results) else 0
+
+
+def cmd_check_config(args, cfg, ctx) -> int:
+    results = doc.check_config(cfg) + doc.check_gnb_config(ctx.host, cfg)
+    print(doc.format_results(results))
+    return 1 if any(r.status == doc.FAIL for r in results) else 0
+
+
+def cmd_render(args, cfg, ctx) -> int:
+    os.makedirs(OUT_DIR, exist_ok=True)
+    path = os.path.join(OUT_DIR, "gnb.yml")
+    with open(path, "w") as f:
+        f.write(render_gnb(cfg))
+    print(f"wrote {path}")
+    return 0
+
+
+def cmd_install_core(args, cfg, ctx) -> int:
+    return 0 if all([
+        ctx.sudo(["apt-get", "install", "-y", "software-properties-common", "gnupg"]),
+        ctx.sudo(["add-apt-repository", "-y", "ppa:open5gs/latest"]),
+        ctx.sudo(["apt-get", "update"]),
+        ctx.sudo(["apt-get", "install", "-y", "open5gs"]),
+    ]) else 1
+
+
+def cmd_apply_core(args, cfg, ctx) -> int:
+    files = {n: ctx.host.read(f"{cfg.open5gs_dir}/{n}") for n in OPEN5GS_FILES}
+    files = {n: t for n, t in files.items() if t}
+    if not files:
+        print(f"cannot read Open5GS configs in {cfg.open5gs_dir}; is Open5GS installed (and are you root?)", file=sys.stderr)
+        return 1
+    patched = patch_open5gs(files, cfg)
+    for name, text in patched.items():
+        p = f"{cfg.open5gs_dir}/{name}"
+        ctx.sudo(["cp", p, p + ".oran-bak"])
+        ctx.sudo(["tee", p], stdin=text)
+    if patched:
+        ctx.sudo(["systemctl", "restart", "open5gs-nrfd", "open5gs-amfd"])
+    else:
+        print("Open5GS already matches homelab.toml.")
+    return 0
+
+
+def cmd_provision(args, cfg, ctx) -> int:
+    if not cfg.sims:
+        print("no [[sim]] entries in homelab.toml", file=sys.stderr)
+        return 1
+    dbctl = ctx.host.which("open5gs-dbctl")
+    if not dbctl:
+        print("open5gs-dbctl not found. Add subscribers in the Open5GS WebUI (http://localhost:9999) with the values from homelab.toml.", file=sys.stderr)
+        return 1
+    ok = True
+    for s in cfg.sims:
+        # dbctl add_ue_with_apn is idempotent enough: re-adding an IMSI reports it exists, which is fine.
+        ok &= ctx.sudo([dbctl, "add_ue_with_apn", s.imsi, s.key, s.opc, s.apn])
+    return 0 if ok else 1
+
+
+def provision_sim(ctx, s) -> bool:
+    dbctl = ctx.host.which("open5gs-dbctl")
+    if not dbctl:
+        print("open5gs-dbctl not found. Add the subscriber in the Open5GS WebUI (http://localhost:9999) "
+              f"with IMSI {s.imsi} and the Ki/OPc written to the card.", file=sys.stderr)
+        return False
+    return ctx.sudo([dbctl, "add_ue_with_apn", s.imsi, s.key, s.opc, s.apn])
+
+
+def cmd_program_sim(args, cfg, ctx) -> int:
+    """Writes one [[sim]] to a sysmocom card with pySim, then adds the same subscriber to Open5GS.
+
+    Without --write it only prints the command (the ADM1 PIN masked), because three wrong ADM1 attempts lock a card
+    for good and a write cannot be undone.
+    """
+    if not cfg.sims:
+        print("no [[sim]] entries in homelab.toml", file=sys.stderr)
+        return 1
+    if not 0 <= args.sim_index < len(cfg.sims):
+        print(f"--sim-index {args.sim_index} is outside the {len(cfg.sims)} [[sim]] entries.", file=sys.stderr)
+        return 1
+    s = cfg.sims[args.sim_index]
+    write = args.write and not ctx.dry
+    adm = os.environ.get(simtools.ADM_ENV)
+    problem = simtools.check_adm(adm)
+    if problem and write:
+        print(f"Cannot write the card: {problem}", file=sys.stderr)
+        return 1
+    tool = simtools.find_pysim(ctx.host)
+    if not tool:
+        if write:
+            print("pySim is not installed. Install it: git clone https://github.com/osmocom/pysim && "
+                  "pip install -r pysim/requirements.txt, and put pySim-prog.py on PATH. A PC/SC reader and pcscd are also needed "
+                  "(sudo apt install pcscd pcsc-tools).", file=sys.stderr)
+            return 1
+        tool = simtools.PYSIM_NAMES[0]
+    shown = simtools.build_pysim_command(tool, s, cfg.plmn, args.reader, args.card_type, adm or "", mask_adm=True)
+    print("+", shlex.join(shown))
+    if not write:
+        if problem:
+            print(f"Note: {problem}")
+        print("Nothing was written. Re-run with --write to program the card. A card accepts only three wrong ADM1 attempts "
+              "before it locks for good, so check the PIN first. Open5GS is updated after a successful write.")
+        return 0
+    if adm is None:
+        print("No ADM1 PIN available; refusing to write the card.", file=sys.stderr)
+        return 1
+    cmd = simtools.build_pysim_command(tool, s, cfg.plmn, args.reader, args.card_type, adm)
+    proc = ctx.host.run(cmd, timeout=120)
+    if proc.rc != 0:
+        tail = "\n".join(proc.out.strip().splitlines()[-5:]).replace(adm, "********")
+        print(f"pySim failed (exit {proc.rc}). The Open5GS database was not changed.\n{tail}", file=sys.stderr)
+        return 1
+    print(f"Card written for IMSI {s.imsi}.")
+    return 0 if provision_sim(ctx, s) else 1
+
+
+def cmd_nat(args, cfg, ctx) -> int:
+    iface = cfg.uplink_iface or detect_uplink(ctx.host)
+    if not iface:
+        print("could not detect the uplink interface; set core.uplink_iface in homelab.toml", file=sys.stderr)
+        return 1
+    ok = ctx.sudo(["sysctl", "-w", "net.ipv4.ip_forward=1"])
+    if "ogstun" not in ctx.host.run(["ip", "-br", "link"]).out:
+        gw = re.sub(r"\.\d+/", ".1/", cfg.ue_subnet)
+        ok &= ctx.sudo(["ip", "tuntap", "add", "name", "ogstun", "mode", "tun"])
+        ok &= ctx.sudo(["ip", "addr", "add", gw, "dev", "ogstun"])
+        ok &= ctx.sudo(["ip", "link", "set", "ogstun", "up"])
+    rule = ["POSTROUTING", "-s", cfg.ue_subnet, "!", "-o", "ogstun", "-j", "MASQUERADE"]
+    if ctx.host.run(["iptables", "-t", "nat", "-C"] + rule).rc != 0:
+        ok &= ctx.sudo(["iptables", "-t", "nat", "-A"] + rule)
+    fwd = ["FORWARD", "-s", cfg.ue_subnet, "-j", "ACCEPT"]
+    if ctx.host.run(["iptables", "-C"] + fwd).rc != 0:
+        ok &= ctx.sudo(["iptables", "-I"] + fwd)
+    back = ["FORWARD", "-d", cfg.ue_subnet, "-j", "ACCEPT"]
+    if ctx.host.run(["iptables", "-C"] + back).rc != 0:
+        ok &= ctx.sudo(["iptables", "-I"] + back)
+    print(f"NAT for {cfg.ue_subnet} out via {iface} (not persistent across reboot: run persist-nat for that).")
+    return 0 if ok else 1
+
+
+NAT_UNIT = "/etc/systemd/system/oran-homelab-nat.service"
+
+
+def nat_unit(subnet: str) -> str:
+    """systemd unit that restores IP forwarding and the UE subnet NAT/forward rules at boot and removes them on stop."""
+    rules = [
+        ("-t nat", f"POSTROUTING -s {subnet} ! -o ogstun -j MASQUERADE"),
+        ("", f"FORWARD -s {subnet} -j ACCEPT"),
+        ("", f"FORWARD -d {subnet} -j ACCEPT"),
+    ]
+    add = [f"ExecStart=/bin/sh -c 'iptables {t} -C {r} 2>/dev/null || iptables {t} {'-A' if 'POSTROUTING' in r else '-I'} {r}'" for t, r in rules]
+    rm = [f"ExecStop=-/bin/sh -c 'iptables {t} -D {r}'" for t, r in rules]
+    unit = "\n".join([
+        "# Generated by oran-homelab persist-nat. Remove with: oran-homelab unpersist-nat",
+        "[Unit]", "Description=ORAN homelab NAT for the UE subnet", "After=network-online.target", "Wants=network-online.target",
+        "", "[Service]", "Type=oneshot", "RemainAfterExit=yes",
+        "ExecStart=/bin/sh -c 'sysctl -w net.ipv4.ip_forward=1'", *add, *rm,
+        "", "[Install]", "WantedBy=multi-user.target", ""])
+    return unit.replace("iptables  ", "iptables ")
+
+
+def cmd_persist_nat(args, cfg, ctx) -> int:
+    ok = ctx.sudo(["tee", NAT_UNIT], stdin=nat_unit(cfg.ue_subnet))
+    ok &= ctx.sudo(["systemctl", "daemon-reload"])
+    ok &= ctx.sudo(["systemctl", "enable", "--now", "oran-homelab-nat.service"])
+    print("NAT and IP forwarding for the UE subnet now come back after a reboot. Undo with: oran-homelab unpersist-nat")
+    return 0 if ok else 1
+
+
+def cmd_unpersist_nat(args, cfg, ctx) -> int:
+    # Stopping the unit removes its rules. IP forwarding is left on because other software may rely on it.
+    ok = ctx.sudo(["systemctl", "disable", "--now", "oran-homelab-nat.service"])
+    ok &= ctx.sudo(["rm", "-f", NAT_UNIT])
+    ok &= ctx.sudo(["systemctl", "daemon-reload"])
+    print("Removed oran-homelab-nat.service and its rules. IP forwarding stays enabled (sudo sysctl -w net.ipv4.ip_forward=0 to turn it off).")
+    return 0 if ok else 1
+
+
+def cmd_up(args, cfg, ctx) -> int:
+    for step in (cmd_apply_core, cmd_provision, cmd_nat, cmd_render):
+        if step(args, cfg, ctx):
+            return 1
+    results = doc.run_all(ctx.host, cfg)
+    print(doc.format_results(results))
+    if any(r.status == doc.FAIL for r in results) and not ctx.dry:
+        print("\nNot starting the gNB: fix the failures above first.", file=sys.stderr)
+        return 1
+    cmd = [cfg.gnb_binary, "-c", os.path.join(OUT_DIR, "gnb.yml")]
+    print("+", shlex.join(cmd))
+    if not ctx.dry:
+        os.execvp(cmd[0], cmd)
+    return 0
+
+
+def cmd_trace(args, cfg, ctx) -> int:
+    lines: list[str] = []
+    for path in [args.gnb_log] + list(args.core_log):
+        text = ctx.host.read(os.path.expanduser(path))
+        if text is None:
+            print(f"cannot read {path}", file=sys.stderr)
+            if path == args.gnb_log:
+                return 2
+            continue
+        lines += text.splitlines()
+    rep = tr.analyse(lines)
+    print(tr.format_report(rep))
+    if args.json:
+        with open(args.json, "w") as f:
+            f.write(tr.to_json(rep))
+        print(f"\nwrote {args.json}")
+    return 0 if rep.complete else 1
+
+
+def cmd_selftest(args, cfg, ctx) -> int:
+    """Hardware-free attach test: gNB + srsUE over ZMQ against the local Open5GS, then trace the log."""
+    import subprocess
+    import time
+    if not cfg.sims:
+        print("selftest needs a [[sim]] entry", file=sys.stderr)
+        return 2
+    for tool in (cfg.gnb_binary, "srsue"):
+        if not ctx.host.which(tool):
+            print(f"{tool} not found on PATH (srsue comes from srsRAN_4G, build it with ZMQ support).", file=sys.stderr)
+            return 2
+    os.makedirs(OUT_DIR, exist_ok=True)
+    gnb_yml, ue_conf = os.path.join(OUT_DIR, "gnb-zmq.yml"), os.path.join(OUT_DIR, "ue-zmq.conf")
+    open(gnb_yml, "w").write(render_gnb(cfg, zmq=True))
+    open(ue_conf, "w").write(render_srsue(cfg))
+    for step in (cmd_apply_core, cmd_provision):
+        if step(args, cfg, ctx):
+            return 1
+    if ctx.dry:
+        return 0
+    open("/tmp/gnb.log", "w").close()
+    gnb = subprocess.Popen(["sudo", cfg.gnb_binary, "-c", gnb_yml], stdout=subprocess.DEVNULL)
+    try:
+        time.sleep(5)
+        ue = subprocess.Popen(["sudo", "srsue", ue_conf], stdout=subprocess.DEVNULL)
+        try:
+            time.sleep(args.timeout)
+        finally:
+            ue.terminate()
+    finally:
+        gnb.terminate()
+    return cmd_trace(args, cfg, ctx)
+
+
+COMMANDS = {"check-config": cmd_check_config, "selftest": cmd_selftest, "trace": cmd_trace, "doctor": cmd_doctor, "render": cmd_render, "install-core": cmd_install_core,
+            "apply-core": cmd_apply_core, "provision": cmd_provision, "program-sim": cmd_program_sim, "nat": cmd_nat, "persist-nat": cmd_persist_nat, "unpersist-nat": cmd_unpersist_nat, "up": cmd_up}
+
+
+def main(argv=None, host=None) -> int:
+    p = argparse.ArgumentParser(prog="oran-homelab", description="USRP B210 + Open5GS + OCUDU gNB homelab tooling")
+    p.add_argument("command", choices=COMMANDS)
+    p.add_argument("-c", "--config", default="homelab.toml")
+    p.add_argument("--gnb-log", default="/tmp/gnb.log", help="trace: gNB log file")
+    p.add_argument("--core-log", action="append", default=[], help="trace: extra core log, e.g. /var/log/open5gs/amf.log (repeatable)")
+    p.add_argument("--json", help="trace: also write the machine-readable report here")
+    p.add_argument("--timeout", type=int, default=40, help="selftest: seconds to wait for the attach")
+    p.add_argument("--sim-index", type=int, default=0, help="program-sim: which [[sim]] entry to write (0 is the first)")
+    p.add_argument("--reader", type=int, default=0, help="program-sim: PC/SC reader number")
+    p.add_argument("--card-type", default="sysmoISIM-SJA2", choices=simtools.CARD_TYPES, help="program-sim: sysmocom card model")
+    p.add_argument("--write", action="store_true", help="program-sim: really write the card (default only prints the command)")
+    p.add_argument("--dry-run", action="store_true", help="print the privileged commands instead of running them")
+    args = p.parse_args(argv)
+    try:
+        cfg = load(args.config)
+    except OSError as e:
+        print(f"cannot read {args.config}: {e}. Copy homelab.example.toml to homelab.toml.", file=sys.stderr)
+        return 2
+    if args.command in ("render", "apply-core", "provision", "program-sim", "persist-nat", "up"):
+        errs = validate(cfg)
+        if errs:
+            print("\n".join(errs), file=sys.stderr)
+            return 2
+    return COMMANDS[args.command](args, cfg, Ctx(host or Host(), args.dry_run))

@@ -1,0 +1,34 @@
+2026-12-19T03:36:50.963959 [GNB     ] [I] Built in Release mode using commit e2dec97 on branch claude/soapysdr-backend
+2026-12-19T03:36:52.006656 [GNB     ] [W] Could not check scaling governor. filename=/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor error=No such file or directory
+2026-12-19T03:36:52.006667 [GNB     ] [W] Could not check DRM KMS polling. filename=/sys/module/drm_kms_helper/parameters/poll error=No such file or directory
+2026-12-19T03:36:56.055740 [zmq:tx:0:0] [I] Binding to address tcp://127.0.0.1:2000.
+2026-12-19T03:36:56.082359 [zmq:rx:0:0] [I] Connecting to address tcp://127.0.0.1:2001.
+2026-12-19T03:36:57.685067 [SCTP-GW ] [E] Failed to create SCTP socket
+2026-12-19T03:36:57.685073 [CU-CP   ] [E] Failed to establish N2 TNL connection to AMF on 127.0.0.5:38412.
+2026-12-19T03:36:57.735206 [GNB     ] [I] ==== gNB started ===
+2026-12-19T03:36:58.684947 [SCTP-GW ] [E] Failed to create SCTP socket
+2026-12-19T03:36:58.684951 [CU-CP   ] [E] Failed to establish N2 TNL connection to AMF on 127.0.0.5:38412.
+2026-12-19T03:36:58.685541 [zmq:tx:0:0] [I] Waiting for request.
+2026-12-19T03:36:58.686040 [zmq:rx:0:0] [I] Waiting for data.
+2026-12-19T03:36:58.687988 [zmq:rx:0:0] [I] Waiting for reading samples. Completed 0 of 23040 samples.
+2026-12-19T03:36:59.684969 [SCTP-GW ] [E] Failed to create SCTP socket
+2026-12-19T03:36:59.684973 [CU-CP   ] [E] Failed to establish N2 TNL connection to AMF on 127.0.0.5:38412.
+2026-12-19T03:36:59.685543 [zmq:tx:0:0] [I] Waiting for request.
+2026-12-19T03:36:59.686041 [zmq:rx:0:0] [I] Waiting for data.
+2026-12-19T03:36:59.688046 [zmq:rx:0:0] [I] Waiting for reading samples. Completed 0 of 23040 samples.
+2026-12-19T03:37:00.684941 [SCTP-GW ] [E] Failed to create SCTP socket
+2026-12-19T03:37:00.684945 [CU-CP   ] [E] Failed to establish N2 TNL connection to AMF on 127.0.0.5:38412.
+2026-12-19T03:37:00.685543 [zmq:tx:0:0] [I] Waiting for request.
+2026-12-19T03:37:00.686043 [zmq:rx:0:0] [I] Waiting for data.
+2026-12-19T03:37:00.688067 [zmq:rx:0:0] [I] Waiting for reading samples. Completed 0 of 23040 samples.
+2026-12-19T03:37:01.685040 [SCTP-GW ] [E] Failed to create SCTP socket
+2026-12-19T03:37:01.685045 [CU-CP   ] [E] Failed to establish N2 TNL connection to AMF on 127.0.0.5:38412.
+2026-12-19T03:37:01.685543 [zmq:tx:0:0] [I] Waiting for request.
+2026-12-19T03:37:01.686043 [zmq:rx:0:0] [I] Waiting for data.
+2026-12-19T03:37:01.688095 [zmq:rx:0:0] [I] Waiting for reading samples. Completed 0 of 23040 samples.
+2026-12-19T03:37:02.684980 [SCTP-GW ] [E] Failed to create SCTP socket
+2026-12-19T03:37:02.684983 [CU-CP   ] [E] Failed to establish N2 TNL connection to AMF on 127.0.0.5:38412.
+2026-12-19T03:37:02.685544 [zmq:tx:0:0] [I] Waiting for request.
+2026-12-19T03:37:02.686043 [zmq:rx:0:0] [I] Waiting for data.
+2026-12-19T03:37:02.688133 [zmq:rx:0:0] [I] Waiting for reading samples. Completed 0 of 23040 samples.
+2026-12-19T03:37:15.989581 [GNB     ] [I] Stopping...

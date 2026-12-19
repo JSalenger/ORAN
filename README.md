@@ -41,3 +41,7 @@ Issues and pull requests are welcome. Please keep the tool tests and `ruff` gree
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE).
+
+## Homelab
+
+See [docs/homelab.md](docs/homelab.md) for the USRP B210 setup doctor and one-command Open5GS + OCUDU bundle.

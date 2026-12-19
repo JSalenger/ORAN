@@ -1,0 +1,30 @@
+# Copy to homelab.toml and edit. Run: python3 -m oran_homelab doctor
+
+[site]
+country = "US"        # ISO code, used for regulatory hints
+authorised = false    # set true only when you hold the licence or run cabled/shielded
+
+[network]
+plmn = "00101"        # 001/01 is the test network; phones need a test/programmable SIM
+tac = 7
+
+[radio]
+band = 3              # n3 FDD, B210-friendly. Others: n78 (TDD), n41, n40, n48, ...
+# dl_arfcn = 368500   # optional, defaults per band (n3: 368500, n78: 632628)
+bandwidth_mhz = 20
+tx_gain = 70
+rx_gain = 40
+clock = "internal"    # internal | external | gpsdo
+# device = "b210"     # b210 (default) | limesdr | bladerf | soapy. The Soapy devices are EXPERIMENTAL.
+# soapy_driver = ""   # only for device = "soapy": the driver name printed by `SoapySDRUtil --find`
+# soapy_args = ""     # optional, e.g. serial=1D3A12345 when two radios are plugged in
+
+[core]
+ue_subnet = "10.45.0.0/16"
+# uplink_iface = "eth0"   # auto-detected when omitted
+
+[[sim]]
+imsi = "001010000000001"
+key  = "00112233445566778899aabbccddeeff"
+opc  = "63bfa50ee6523365ff14c1f45f88737d"
+apn  = "internet"
