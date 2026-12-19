@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from .bands import BANDS, SRATE_MHZ, arfcn_to_mhz, regime_for
 from .config import Config, validate
+from .devices import DEVICES, EXPERIMENTAL_WARNING, parse_find
 from .render import effective_arfcn, render_gnb
 
 PASS, WARN, FAIL, INFO = "PASS", "WARN", "FAIL", "INFO"
@@ -106,17 +107,21 @@ def check_config(cfg: Config) -> list[Result]:
         res.append(Result(FAIL, "Frequency", f"ARFCN {arfcn} = {mhz:.3f} MHz leaves n{cfg.band} "
                           f"({band.dl_low_mhz}-{band.dl_high_mhz} MHz) with {cfg.bandwidth_mhz} MHz bandwidth.",
                           "Pick a dl_arfcn that puts the whole channel inside the band."))
-    if mhz > 6000 or mhz < 70:
-        res.append(Result(FAIL, "B210 range", f"{mhz:.0f} MHz is outside the B210 range (70 MHz - 6 GHz)."))
-    if cfg.tx_gain > 89.8 or cfg.rx_gain > 76 or cfg.tx_gain < 0 or cfg.rx_gain < 0:
-        res.append(Result(FAIL, "Gain", "B210 gain range is tx 0-89.8 dB, rx 0-76 dB.", "Lower the value in homelab.toml."))
-    elif cfg.tx_gain > 80:
+    dev = DEVICES[cfg.device]
+    if mhz > dev.max_mhz or mhz < dev.min_mhz:
+        res.append(Result(FAIL, f"{dev.title} range", f"{mhz:.0f} MHz is outside the {dev.title} range "
+                          f"({dev.min_mhz:g} MHz - {dev.max_mhz:g} MHz). {dev.note}".rstrip(),
+                          "Pick a band the radio covers." if cfg.device != "b210" else ""))
+    if cfg.tx_gain > dev.max_tx_gain or cfg.rx_gain > dev.max_rx_gain or cfg.tx_gain < 0 or cfg.rx_gain < 0:
+        res.append(Result(FAIL, "Gain", f"{dev.title} gain range is tx 0-{dev.max_tx_gain:g} dB, rx 0-{dev.max_rx_gain:g} dB.",
+                          "Lower the value in homelab.toml."))
+    elif cfg.tx_gain > 80 and cfg.device == "b210":
         res.append(Result(WARN, "Gain", f"tx_gain {cfg.tx_gain:g} is high; harmonics/spurs grow and you radiate further than you may be allowed to.",
                           "Start near 60-70 with the phone close, or cabled via attenuators."))
     else:
         res.append(Result(PASS, "Gain", f"tx {cfg.tx_gain:g} dB, rx {cfg.rx_gain:g} dB, srate {SRATE_MHZ[cfg.bandwidth_mhz]} MS/s."))
     if cfg.clock == "internal":
-        res.append(Result(INFO, "Clock", "using the B210's internal TCXO (about +-2 ppm). Phones usually attach, but "
+        res.append(Result(INFO, "Clock", f"using the {dev.title}'s internal oscillator (about +-2 ppm). Phones usually attach, but "
                           "an external 10 MHz/GPSDO (radio.clock = \"external\" or \"gpsdo\") is more stable, especially above 3 GHz."))
     else:
         res.append(Result(INFO, "Clock", f"configured for {cfg.clock} reference. The gNB fails to start if the B210 sees no lock, so check wiring first."))
@@ -137,6 +142,9 @@ GNB_MESSAGES = [
     (r"\bPRACH\b",
      "The random access (PRACH) settings are not valid for this band and duplex mode.",
      "Remove custom PRACH settings from the gNB config and let the gNB derive them."),
+    (r"(?i)\bsoapy\b",
+     "This gnb was built without the experimental SoapySDR radio, or the SoapySDR settings are not valid.",
+     "Rebuild OCUDU from the JSalenger/ocudu fork with -DENABLE_SOAPY=ON (needs libsoapysdr-dev)."),
     (r"\b(PLMN|TAC)\b",
      "The PLMN or tracking area code is not accepted by the gNB.",
      "Check site.plmn and site.tac in homelab.toml (PLMN is 5 or 6 digits, TAC is 1 to 16777215)."),
@@ -183,6 +191,37 @@ def check_gnb_config(h, cfg: Config) -> list[Result]:
         res.append(Result(WARN, "gNB config check", f"gnb uses DL ARFCN {cell.get('dl_arfcn')} but homelab.toml implies {effective_arfcn(cfg)}.",
                           "Run `oran-homelab render` again and use that file."))
     return res
+
+
+def check_soapy(h, cfg: Config) -> list[Result]:
+    """Checks the SoapySDR tools and that the configured device shows up. Always warns that Soapy is experimental."""
+    res = [Result(WARN, "SoapySDR support", EXPERIMENTAL_WARNING,
+                  "Use a B210 (device = \"b210\") for anything that must work.")]
+    if not h.which("SoapySDRUtil"):
+        return res + [Result(FAIL, "SoapySDR", "SoapySDRUtil is not installed.",
+                             "Ubuntu/Debian: sudo apt install soapysdr-tools, plus the module of your radio "
+                             "(soapysdr-module-lms7 for LimeSDR, soapysdr-module-bladerf for bladeRF)")]
+    driver = cfg.soapy_driver or DEVICES[cfg.device].soapy_driver
+    found = parse_find(h.run(["SoapySDRUtil", "--find"], timeout=60).out)
+    if not found:
+        return res + [Result(FAIL, "SoapySDR device", "SoapySDRUtil --find sees no radio.",
+                             "Plug the radio in, install its SoapySDR module and udev rules, then check `SoapySDRUtil --info`.")]
+    names = ", ".join(f"{d.get('driver', '?')} ({d.get('label', d.get('serial', 'no label'))})" for d in found)
+    match = [d for d in found if d.get("driver") == driver]
+    if not match:
+        return res + [Result(FAIL, "SoapySDR device", f"found {names}, but none uses driver '{driver}'.",
+                             "Set radio.device or radio.soapy_driver to one of the drivers listed above.")]
+    res.append(Result(PASS, "SoapySDR device", f"found {names}; using driver '{driver}'."))
+    if len(match) > 1 and "serial=" not in cfg.soapy_args:
+        res.append(Result(WARN, "SoapySDR device", f"{len(match)} radios use driver '{driver}'.",
+                          "Add radio.soapy_args = \"serial=<serial>\" so the gNB opens the one you mean."))
+    return res
+
+
+def check_device(h, cfg: Config) -> list[Result]:
+    if DEVICES[cfg.device].driver == "soapy":
+        return check_soapy(h, cfg)
+    return check_uhd(h) + check_usb(h) + check_udev(h)
 
 
 def check_regulatory(cfg: Config) -> list[Result]:
@@ -246,7 +285,7 @@ def check_nat(h, cfg: Config) -> list[Result]:
 
 def run_all(h, cfg: Config) -> list[Result]:
     out: list[Result] = []
-    for part in (check_uhd(h), check_usb(h), check_udev(h), check_cpu(h), check_clock_sync(h), check_config(cfg),
+    for part in (check_device(h, cfg), check_cpu(h), check_clock_sync(h), check_config(cfg),
                  check_gnb_config(h, cfg), check_regulatory(cfg), check_core(h, cfg), check_nat(h, cfg)):
         out += part
     return out
