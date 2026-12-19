@@ -19,6 +19,10 @@ class FakeHost:
     def __init__(self, files=None, cmds=None, tools=()):
         self.files, self.cmds, self.tools = files or {}, cmds or {}, set(tools)
 
+    def write_temp(self, text, suffix=".yml"):
+        self.written = text
+        return "/tmp/fake-gnb.yml"
+
     def which(self, n): return "/usr/bin/" + n if n in self.tools else None
     def run(self, cmd, timeout=30): return self.cmds.get(tuple(cmd), Proc(1, ""))
     def read(self, p): return self.files.get(p)
@@ -131,8 +135,6 @@ class Cli(unittest.TestCase):
         self.assertEqual(main(["nat", "-c", EXAMPLE, "--dry-run"], host=host), 0)
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class Trace(unittest.TestCase):
@@ -179,3 +181,70 @@ class Zmq(unittest.TestCase):
     def test_selftest_dry_run(self):
         host = FakeHost({"/etc/open5gs/amf.yaml": "mcc: 001\n"}, tools=["gnb", "srsue", "open5gs-dbctl"])
         self.assertEqual(main(["selftest", "-c", EXAMPLE, "--dry-run"], host=host), 0)
+
+
+GNB_CHECK = ("gnb", "--check_config", "-c", "/tmp/fake-gnb.yml")
+SUMMARY = ('--== OCUDU gNB ==--\n\nConfiguration is valid.\nconfig_summary: {"cells":[{"pci":1,"dl_arfcn":%d,"ssb_arfcn":632352,'
+           '"coreset0_index":12,"prach_config_index":159,"sibs":[]}]}\n')
+
+
+class GnbConfigCheck(unittest.TestCase):
+    def test_missing_binary_warns(self):
+        r = d.check_gnb_config(FakeHost(), good_cfg())
+        self.assertEqual([x.status for x in r], [d.WARN])
+        self.assertIn("not found", r[0].msg)
+
+    def test_valid_config_reports_derived_values(self):
+        cfg = good_cfg()
+        h = FakeHost(cmds={GNB_CHECK: Proc(0, SUMMARY % d.effective_arfcn(cfg))}, tools=("gnb",))
+        r = d.check_gnb_config(h, cfg)
+        self.assertEqual([x.status for x in r], [d.PASS])
+        self.assertIn("SSB ARFCN 632352", r[0].msg)
+        self.assertIn("CORESET0 index 12", r[0].msg)
+        self.assertEqual(h.written, render_gnb(cfg))
+
+    def test_rejected_arfcn_is_explained(self):
+        out = ("Invalid DL ARFCN=368501 for band 3. Cause: DL ARFCN must be within the interval [361000,376000], "
+               "in steps of 20, for the chosen band.\nOCUDU ERROR: Invalid configuration detected.\n")
+        h = FakeHost(cmds={GNB_CHECK: Proc(1, out)}, tools=("gnb",))
+        r = d.check_gnb_config(h, good_cfg())
+        self.assertEqual(r[0].status, d.FAIL)
+        self.assertIn("dl_arfcn 368501 for band n3", r[0].msg)
+        self.assertIn("steps of 20", r[0].msg)
+        self.assertTrue(r[0].fix)
+
+    def test_unknown_error_shows_the_last_lines(self):
+        h = FakeHost(cmds={GNB_CHECK: Proc(1, "something odd happened\nOCUDU ERROR: Invalid configuration detected.\n")}, tools=("gnb",))
+        r = d.check_gnb_config(h, good_cfg())
+        self.assertEqual(r[0].status, d.FAIL)
+        self.assertIn("something odd happened", r[0].msg)
+
+    def test_old_gnb_warns(self):
+        out = "The following argument was not expected: --check_config\nRun with --help for more information.\n"
+        h = FakeHost(cmds={GNB_CHECK: Proc(109, out)}, tools=("gnb",))
+        r = d.check_gnb_config(h, good_cfg())
+        self.assertEqual(r[0].status, d.WARN)
+        self.assertIn("too old", r[0].msg)
+
+    def test_arfcn_mismatch_warns(self):
+        h = FakeHost(cmds={GNB_CHECK: Proc(0, SUMMARY % 1)}, tools=("gnb",))
+        r = d.check_gnb_config(h, good_cfg())
+        self.assertEqual([x.status for x in r], [d.PASS, d.WARN])
+
+    def test_invalid_toml_is_left_to_the_config_check(self):
+        cfg = good_cfg(); cfg.sims[0].key = "xyz"
+        self.assertEqual(d.check_gnb_config(FakeHost(tools=("gnb",)), cfg), [])
+
+    def test_cli_exit_code_follows_the_gnb_verdict(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "homelab.toml")
+            with open(EXAMPLE) as src, open(path, "w") as dst:
+                dst.write(src.read())
+            cfg = load(path)
+            ok = FakeHost(cmds={GNB_CHECK: Proc(0, SUMMARY % d.effective_arfcn(cfg))}, tools=("gnb",))
+            bad = FakeHost(cmds={GNB_CHECK: Proc(1, "Invalid DL ARFCN=1 for band 3. Cause: nope\n")}, tools=("gnb",))
+            self.assertEqual(main(["check-config", "-c", path], host=ok), 0)
+            self.assertEqual(main(["check-config", "-c", path], host=bad), 1)
+
+if __name__ == "__main__":
+    unittest.main()
