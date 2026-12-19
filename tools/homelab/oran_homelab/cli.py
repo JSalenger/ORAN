@@ -7,7 +7,7 @@ import shlex
 import sys
 
 from . import doctor as doc
-from .config import Config, load, validate
+from .config import load, validate
 from .render import OPEN5GS_FILES, patch_open5gs, render_gnb, render_srsue
 from . import trace as tr
 from .system import Host
