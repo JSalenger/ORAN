@@ -1,0 +1,640 @@
+{
+ "spec": "3GPP TS 38.321 (Table 6.2.1-1, 6.2.1-2)",
+ "note": "Hand-curated: Rel-15 LCID tables, RedCap/NTN entries, and the main Rel-16/17 eLCID CEs by name (eLCID values are not recorded; matching is by identifier pattern, so extend the patterns if OCUDU names things differently).",
+ "items": [
+  {
+   "id": "mac.dl.ccch",
+   "name": "CCCH (SDU)",
+   "group": "DL-SCH",
+   "lcid": "0",
+   "symbols": [
+    "lcid_dl_sch_t::CCCH",
+    "lcid_t::LCID_SRB0"
+   ],
+   "patterns": [],
+   "defs_files": [
+    "include/ocudu/ran/logical_channel/lcid_dl_sch.h"
+   ],
+   "note": "CCCH SDU on DL (SRB0)"
+  },
+  {
+   "id": "mac.dl.recommended_bit_rate",
+   "name": "Recommended bit rate",
+   "group": "DL-SCH",
+   "lcid": "47",
+   "symbols": [
+    "lcid_dl_sch_t::RECOMMENDED_BIT_RATE"
+   ],
+   "patterns": [],
+   "defs_files": [
+    "include/ocudu/ran/logical_channel/lcid_dl_sch.h"
+   ],
+   "note": ""
+  },
+  {
+   "id": "mac.dl.sp_zp_csi_rs",
+   "name": "SP ZP CSI-RS Resource Set Activation/Deactivation",
+   "group": "DL-SCH",
+   "lcid": "48",
+   "symbols": [],
+   "patterns": [
+    "sp_?zp_?csi"
+   ],
+   "defs_files": [],
+   "note": ""
+  },
+  {
+   "id": "mac.dl.pucch_spatial_relation",
+   "name": "PUCCH spatial relation Activation/Deactivation",
+   "group": "DL-SCH",
+   "lcid": "49",
+   "symbols": [],
+   "patterns": [
+    "pucch_?spatial"
+   ],
+   "defs_files": [],
+   "note": ""
+  },
+  {
+   "id": "mac.dl.sp_srs",
+   "name": "SP SRS Activation/Deactivation",
+   "group": "DL-SCH",
+   "lcid": "50",
+   "symbols": [],
+   "patterns": [
+    "sp_?srs"
+   ],
+   "defs_files": [],
+   "note": ""
+  },
+  {
+   "id": "mac.dl.sp_csi_pucch",
+   "name": "SP CSI reporting on PUCCH Activation/Deactivation",
+   "group": "DL-SCH",
+   "lcid": "51",
+   "symbols": [],
+   "patterns": [
+    "sp_?csi_?report"
+   ],
+   "defs_files": [],
+   "note": ""
+  },
+  {
+   "id": "mac.dl.tci_state_indication_pdcch",
+   "name": "TCI State Indication for UE-specific PDCCH",
+   "group": "DL-SCH",
+   "lcid": "52",
+   "symbols": [],
+   "patterns": [
+    "tci_?state_?ind"
+   ],
+   "defs_files": [],
+   "note": ""
+  },
+  {
+   "id": "mac.dl.tci_states_act_pdsch",
+   "name": "TCI States Activation/Deactivation for UE-specific PDSCH",
+   "group": "DL-SCH",
+   "lcid": "53",
+   "symbols": [],
+   "patterns": [
+    "tci_?states?_?act"
+   ],
+   "defs_files": [],
+   "note": ""
+  },
+  {
+   "id": "mac.dl.aperiodic_csi_trigger",
+   "name": "Aperiodic CSI Trigger State Subselection",
+   "group": "DL-SCH",
+   "lcid": "54",
+   "symbols": [],
+   "patterns": [
+    "aperiodic_?csi_?trigger_?state_?sub"
+   ],
+   "defs_files": [],
+   "note": ""
+  },
+  {
+   "id": "mac.dl.sp_csi_rs_im",
+   "name": "SP CSI-RS/CSI-IM Resource Set Activation/Deactivation",
+   "group": "DL-SCH",
+   "lcid": "55",
+   "symbols": [],
+   "patterns": [
+    "sp_?csi_?rs"
+   ],
+   "defs_files": [],
+   "note": ""
+  },
+  {
+   "id": "mac.dl.duplication_act",
+   "name": "Duplication Activation/Deactivation",
+   "group": "DL-SCH",
+   "lcid": "56",
+   "symbols": [],
+   "patterns": [
+    "duplication_?activ"
+   ],
+   "defs_files": [],
+   "note": ""
+  },
+  {
+   "id": "mac.dl.scell_act_4",
+   "name": "SCell Activation/Deactivation (4 octets)",
+   "group": "DL-SCH",
+   "lcid": "57",
+   "symbols": [
+    "lcid_dl_sch_t::SCELL_ACTIV_4_OCTET"
+   ],
+   "patterns": [],
+   "defs_files": [
+    "include/ocudu/ran/logical_channel/lcid_dl_sch.h"
+   ],
+   "note": ""
+  },
+  {
+   "id": "mac.dl.scell_act_1",
+   "name": "SCell Activation/Deactivation (1 octet)",
+   "group": "DL-SCH",
+   "lcid": "58",
+   "symbols": [
+    "lcid_dl_sch_t::SCELL_ACTIV_1_OCTET"
+   ],
+   "patterns": [],
+   "defs_files": [
+    "include/ocudu/ran/logical_channel/lcid_dl_sch.h"
+   ],
+   "note": ""
+  },
+  {
+   "id": "mac.dl.long_drx_cmd",
+   "name": "Long DRX Command",
+   "group": "DL-SCH",
+   "lcid": "59",
+   "symbols": [
+    "lcid_dl_sch_t::LONG_DRX_CMD"
+   ],
+   "patterns": [],
+   "defs_files": [
+    "include/ocudu/ran/logical_channel/lcid_dl_sch.h"
+   ],
+   "note": ""
+  },
+  {
+   "id": "mac.dl.drx_cmd",
+   "name": "DRX Command",
+   "group": "DL-SCH",
+   "lcid": "60",
+   "symbols": [
+    "lcid_dl_sch_t::DRX_CMD"
+   ],
+   "patterns": [],
+   "defs_files": [
+    "include/ocudu/ran/logical_channel/lcid_dl_sch.h"
+   ],
+   "note": ""
+  },
+  {
+   "id": "mac.dl.ta_cmd",
+   "name": "Timing Advance Command",
+   "group": "DL-SCH",
+   "lcid": "61",
+   "symbols": [
+    "lcid_dl_sch_t::TA_CMD"
+   ],
+   "patterns": [],
+   "defs_files": [
+    "include/ocudu/ran/logical_channel/lcid_dl_sch.h"
+   ],
+   "note": ""
+  },
+  {
+   "id": "mac.dl.ue_con_res_id",
+   "name": "UE Contention Resolution Identity",
+   "group": "DL-SCH",
+   "lcid": "62",
+   "symbols": [
+    "lcid_dl_sch_t::UE_CON_RES_ID"
+   ],
+   "patterns": [],
+   "defs_files": [
+    "include/ocudu/ran/logical_channel/lcid_dl_sch.h"
+   ],
+   "note": ""
+  },
+  {
+   "id": "mac.dl.padding",
+   "name": "Padding",
+   "group": "DL-SCH",
+   "lcid": "63",
+   "symbols": [
+    "lcid_dl_sch_t::PADDING"
+   ],
+   "patterns": [],
+   "defs_files": [
+    "include/ocudu/ran/logical_channel/lcid_dl_sch.h"
+   ],
+   "note": ""
+  },
+  {
+   "id": "mac.ul.ccch_64",
+   "name": "CCCH (64 bit)",
+   "group": "UL-SCH",
+   "lcid": "0",
+   "symbols": [
+    "lcid_ul_sch_t::CCCH_SIZE_64"
+   ],
+   "patterns": [],
+   "defs_files": [
+    "include/ocudu/ran/logical_channel/lcid_ul_sch.h"
+   ],
+   "note": ""
+  },
+  {
+   "id": "mac.ul.ccch_48_redcap",
+   "name": "CCCH (48 bit, RedCap)",
+   "group": "UL-SCH",
+   "lcid": "35",
+   "symbols": [
+    "lcid_ul_sch_t::CCCH_SIZE_48_REDCAP"
+   ],
+   "patterns": [],
+   "defs_files": [
+    "include/ocudu/ran/logical_channel/lcid_ul_sch.h"
+   ],
+   "note": ""
+  },
+  {
+   "id": "mac.ul.ccch_64_redcap",
+   "name": "CCCH (64 bit, RedCap)",
+   "group": "UL-SCH",
+   "lcid": "36",
+   "symbols": [
+    "lcid_ul_sch_t::CCCH_SIZE_64_REDCAP"
+   ],
+   "patterns": [],
+   "defs_files": [
+    "include/ocudu/ran/logical_channel/lcid_ul_sch.h"
+   ],
+   "note": ""
+  },
+  {
+   "id": "mac.ul.ta_report",
+   "name": "Timing Advance Report",
+   "group": "UL-SCH",
+   "lcid": "44",
+   "symbols": [
+    "lcid_ul_sch_t::TIMING_ADVANCE_REPORT"
+   ],
+   "patterns": [],
+   "defs_files": [
+    "include/ocudu/ran/logical_channel/lcid_ul_sch.h"
+   ],
+   "note": ""
+  },
+  {
+   "id": "mac.ul.ccch_48",
+   "name": "CCCH (48 bit)",
+   "group": "UL-SCH",
+   "lcid": "52",
+   "symbols": [
+    "lcid_ul_sch_t::CCCH_SIZE_48"
+   ],
+   "patterns": [],
+   "defs_files": [
+    "include/ocudu/ran/logical_channel/lcid_ul_sch.h"
+   ],
+   "note": ""
+  },
+  {
+   "id": "mac.ul.bit_rate_query",
+   "name": "Recommended bit rate query",
+   "group": "UL-SCH",
+   "lcid": "53",
+   "symbols": [
+    "lcid_ul_sch_t::BIT_RATE_QUERY"
+   ],
+   "patterns": [],
+   "defs_files": [
+    "include/ocudu/ran/logical_channel/lcid_ul_sch.h"
+   ],
+   "note": ""
+  },
+  {
+   "id": "mac.ul.me_phr_4",
+   "name": "Multiple Entry PHR (4 octet Ci)",
+   "group": "UL-SCH",
+   "lcid": "54",
+   "symbols": [
+    "lcid_ul_sch_t::ME_PHR_4_OCTET"
+   ],
+   "patterns": [],
+   "defs_files": [
+    "include/ocudu/ran/logical_channel/lcid_ul_sch.h"
+   ],
+   "note": ""
+  },
+  {
+   "id": "mac.ul.cg_confirmation",
+   "name": "Configured Grant Confirmation",
+   "group": "UL-SCH",
+   "lcid": "55",
+   "symbols": [
+    "lcid_ul_sch_t::CG_CONFIRMATION"
+   ],
+   "patterns": [],
+   "defs_files": [
+    "include/ocudu/ran/logical_channel/lcid_ul_sch.h"
+   ],
+   "note": ""
+  },
+  {
+   "id": "mac.ul.me_phr_1",
+   "name": "Multiple Entry PHR (1 octet Ci)",
+   "group": "UL-SCH",
+   "lcid": "56",
+   "symbols": [
+    "lcid_ul_sch_t::ME_PHR_1_OCTET"
+   ],
+   "patterns": [],
+   "defs_files": [
+    "include/ocudu/ran/logical_channel/lcid_ul_sch.h"
+   ],
+   "note": ""
+  },
+  {
+   "id": "mac.ul.se_phr",
+   "name": "Single Entry PHR",
+   "group": "UL-SCH",
+   "lcid": "57",
+   "symbols": [
+    "lcid_ul_sch_t::SE_PHR"
+   ],
+   "patterns": [],
+   "defs_files": [
+    "include/ocudu/ran/logical_channel/lcid_ul_sch.h"
+   ],
+   "note": ""
+  },
+  {
+   "id": "mac.ul.crnti",
+   "name": "C-RNTI",
+   "group": "UL-SCH",
+   "lcid": "58",
+   "symbols": [
+    "lcid_ul_sch_t::CRNTI"
+   ],
+   "patterns": [],
+   "defs_files": [
+    "include/ocudu/ran/logical_channel/lcid_ul_sch.h"
+   ],
+   "note": ""
+  },
+  {
+   "id": "mac.ul.short_trunc_bsr",
+   "name": "Short Truncated BSR",
+   "group": "UL-SCH",
+   "lcid": "59",
+   "symbols": [
+    "lcid_ul_sch_t::SHORT_TRUNC_BSR"
+   ],
+   "patterns": [],
+   "defs_files": [
+    "include/ocudu/ran/logical_channel/lcid_ul_sch.h"
+   ],
+   "note": ""
+  },
+  {
+   "id": "mac.ul.long_trunc_bsr",
+   "name": "Long Truncated BSR",
+   "group": "UL-SCH",
+   "lcid": "60",
+   "symbols": [
+    "lcid_ul_sch_t::LONG_TRUNC_BSR"
+   ],
+   "patterns": [],
+   "defs_files": [
+    "include/ocudu/ran/logical_channel/lcid_ul_sch.h"
+   ],
+   "note": ""
+  },
+  {
+   "id": "mac.ul.short_bsr",
+   "name": "Short BSR",
+   "group": "UL-SCH",
+   "lcid": "61",
+   "symbols": [
+    "lcid_ul_sch_t::SHORT_BSR"
+   ],
+   "patterns": [],
+   "defs_files": [
+    "include/ocudu/ran/logical_channel/lcid_ul_sch.h"
+   ],
+   "note": ""
+  },
+  {
+   "id": "mac.ul.long_bsr",
+   "name": "Long BSR",
+   "group": "UL-SCH",
+   "lcid": "62",
+   "symbols": [
+    "lcid_ul_sch_t::LONG_BSR"
+   ],
+   "patterns": [],
+   "defs_files": [
+    "include/ocudu/ran/logical_channel/lcid_ul_sch.h"
+   ],
+   "note": ""
+  },
+  {
+   "id": "mac.ul.padding",
+   "name": "Padding",
+   "group": "UL-SCH",
+   "lcid": "63",
+   "symbols": [
+    "lcid_ul_sch_t::PADDING"
+   ],
+   "patterns": [],
+   "defs_files": [
+    "include/ocudu/ran/logical_channel/lcid_ul_sch.h"
+   ],
+   "note": ""
+  },
+  {
+   "id": "mac.dl.differential_koffset",
+   "name": "Differential Koffset (NTN, Rel-17)",
+   "group": "DL-SCH",
+   "lcid": "eLCID",
+   "symbols": [],
+   "patterns": [
+    "differential_?koffset"
+   ],
+   "defs_files": [],
+   "note": ""
+  },
+  {
+   "id": "mac.dl.absolute_ta_cmd",
+   "name": "Absolute Timing Advance Command (NTN, Rel-17)",
+   "group": "DL-SCH",
+   "lcid": "eLCID",
+   "symbols": [],
+   "patterns": [
+    "absolute_?ta"
+   ],
+   "defs_files": [],
+   "note": ""
+  },
+  {
+   "id": "mac.dl.enh_tci_states_pdsch",
+   "name": "Enhanced TCI States Activation/Deactivation for UE-specific PDSCH (Rel-16)",
+   "group": "DL-SCH",
+   "lcid": "eLCID",
+   "symbols": [],
+   "patterns": [
+    "enhanced_?tci"
+   ],
+   "defs_files": [],
+   "note": ""
+  },
+  {
+   "id": "mac.dl.unified_tci_states",
+   "name": "Unified TCI States Activation/Deactivation (Rel-17)",
+   "group": "DL-SCH",
+   "lcid": "eLCID",
+   "symbols": [],
+   "patterns": [
+    "unified_?tci"
+   ],
+   "defs_files": [],
+   "note": ""
+  },
+  {
+   "id": "mac.dl.enh_pucch_spatial_relation",
+   "name": "Enhanced PUCCH spatial relation Activation/Deactivation (Rel-16)",
+   "group": "DL-SCH",
+   "lcid": "eLCID",
+   "symbols": [],
+   "patterns": [
+    "enhanced_?pucch_?spatial"
+   ],
+   "defs_files": [],
+   "note": ""
+  },
+  {
+   "id": "mac.dl.enh_sp_ap_srs_spatial",
+   "name": "Enhanced SP/AP SRS spatial relation indication (Rel-16)",
+   "group": "DL-SCH",
+   "lcid": "eLCID",
+   "symbols": [],
+   "patterns": [
+    "enhanced_?(sp|ap)_?srs"
+   ],
+   "defs_files": [],
+   "note": ""
+  },
+  {
+   "id": "mac.dl.dupl_rlc_act",
+   "name": "Duplication RLC Activation/Deactivation (Rel-16)",
+   "group": "DL-SCH",
+   "lcid": "eLCID",
+   "symbols": [],
+   "patterns": [
+    "duplication_?rlc"
+   ],
+   "defs_files": [],
+   "note": ""
+  },
+  {
+   "id": "mac.dl.pos_meas_gap",
+   "name": "Positioning measurement gap Activation/Deactivation (Rel-17)",
+   "group": "DL-SCH",
+   "lcid": "eLCID",
+   "symbols": [],
+   "patterns": [
+    "pos\\w*_?meas\\w*_?gap_?act"
+   ],
+   "defs_files": [],
+   "note": ""
+  },
+  {
+   "id": "mac.ul.enh_bsr",
+   "name": "Enhanced BSR (IAB, Rel-16)",
+   "group": "UL-SCH",
+   "lcid": "eLCID",
+   "symbols": [],
+   "patterns": [
+    "enhanced_?bsr|\\bEXT_?LONG_?BSR"
+   ],
+   "defs_files": [],
+   "note": ""
+  },
+  {
+   "id": "mac.ul.pre_emptive_bsr",
+   "name": "Pre-emptive BSR (Rel-17)",
+   "group": "UL-SCH",
+   "lcid": "eLCID",
+   "symbols": [],
+   "patterns": [
+    "pre_?emptive_?bsr"
+   ],
+   "defs_files": [],
+   "note": ""
+  },
+  {
+   "id": "mac.ul.sidelink_bsr",
+   "name": "Sidelink BSR / Truncated Sidelink BSR",
+   "group": "UL-SCH",
+   "lcid": "eLCID",
+   "symbols": [],
+   "patterns": [
+    "sidelink_?bsr|sl_?bsr"
+   ],
+   "defs_files": [],
+   "note": ""
+  },
+  {
+   "id": "mac.ul.scell_bfr",
+   "name": "SCell beam failure recovery MAC CE (Short/Long)",
+   "group": "UL-SCH",
+   "lcid": "eLCID",
+   "symbols": [],
+   "patterns": [
+    "scell_?bfr|beam_?failure_?recovery_?(mac|ce)"
+   ],
+   "defs_files": [],
+   "note": ""
+  },
+  {
+   "id": "mac.ul.enh_bfr",
+   "name": "Enhanced beam failure recovery MAC CE (Rel-17)",
+   "group": "UL-SCH",
+   "lcid": "eLCID",
+   "symbols": [],
+   "patterns": [
+    "enhanced_?bfr"
+   ],
+   "defs_files": [],
+   "note": ""
+  },
+  {
+   "id": "mac.ul.desired_guard_symbol",
+   "name": "Desired guard symbol (IAB, Rel-17)",
+   "group": "UL-SCH",
+   "lcid": "eLCID",
+   "symbols": [],
+   "patterns": [
+    "desired_?guard_?symbol"
+   ],
+   "defs_files": [],
+   "note": ""
+  }
+ ],
+ "scope_prefixes": [
+  "lib/mac",
+  "lib/scheduler",
+  "include/ocudu/mac",
+  "include/ocudu/scheduler",
+  "include/ocudu/ran/logical_channel"
+ ]
+}
