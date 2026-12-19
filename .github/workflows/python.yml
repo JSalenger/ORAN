@@ -1,0 +1,62 @@
+name: Python tools
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# Branch-agnostic: runs whichever tools/<name>/ directories exist on the branch, so it works
+# on main and on every branch of the PR stack (homelab, soak, spec_coverage, ...).
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Unit tests for every tool
+        run: |
+          status=0
+          for t in tools/*/; do
+            [ -d "$t/tests" ] || continue
+            echo "::group::$t"
+            (cd "$t" && python3 -m unittest discover -s tests -v) || status=1
+            echo "::endgroup::"
+          done
+          exit $status
+
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install ruff
+      - name: ruff
+        run: '[ -d tools ] && ruff check tools || echo "no tools yet"'
+
+  typecheck:
+    runs-on: ubuntu-24.04
+    # Informational for now: the existing tool code has mypy findings that should be fixed first,
+    # then remove continue-on-error to make it a gate.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install mypy
+      - name: mypy
+        run: |
+          status=0
+          for t in tools/*/; do
+            pkg=$(find "$t" -maxdepth 2 -name __init__.py -not -path '*/tests/*' | head -1 | xargs -r dirname)
+            [ -n "$pkg" ] || continue
+            (cd "$t" && python3 -m mypy --config-file ../../pyproject.toml "$(basename "$pkg")") || status=1
+          done
+          exit $status
