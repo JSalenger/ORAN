@@ -9,7 +9,11 @@ AMF_NGAP_ADDR = "127.0.0.5"  # stock Open5GS AMF NGAP address, reachable on loop
 
 
 def effective_arfcn(cfg: Config) -> int:
-    return cfg.dl_arfcn if cfg.dl_arfcn is not None else BANDS[cfg.band].default_arfcn
+    if cfg.dl_arfcn is not None:
+        return cfg.dl_arfcn
+    default = BANDS[cfg.band].default_arfcn
+    assert default is not None, f"band {cfg.band} has no default ARFCN"
+    return default
 
 
 def render_gnb(cfg: Config, zmq: bool = False) -> str:
