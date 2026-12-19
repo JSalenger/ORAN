@@ -49,7 +49,7 @@ async function tests() {
     el("label", {for: "b-notes"}, "Notes"), el("textarea", {id: "b-notes", name: "notes", rows: 3, placeholder: "Signal, what the phone showed, what broke"}), el("p", {}, el("button", {type: "submit"}, "Save bench result")), msg);
   form.addEventListener("submit", async e => {
     e.preventDefault(); const body = Object.fromEntries(new FormData(form));
-    try { const r = await fetch("/api/bench", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)}), j = await r.json(); if (!r.ok) throw new Error(j.error); msg.textContent = "Saved " + j.id; await renderRuns(); await tests(); }
+    try { const r = await fetch("/api/bench", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)}), j = await r.json(); if (!r.ok) throw new Error(j.error); msg.textContent = "Saved " + j.id; await tests(); }
     catch (err) { msg.textContent = "Not saved: " + err.message; }
   });
   v.append(el("div", {class: "card"}, el("h2", {}, "Manual bench tests"), b.phones.length ? table([{t: "Phone"}, {t: "Last result"}, {t: "Tries", n: 1}, {t: "When"}, {t: "Last passing commit"}, {t: "Flag"}], b.phones.map(p => el("tr", {}, el("td", {}, p.phone_model), el("td", {}, tag(p.last_result === "pass" ? "PASS" : p.last_result === "fail" ? "FAIL" : "WARN"), " ", p.last_result), el("td", {class: "n"}, p.tries), el("td", {}, agoShort(p.last_time)), el("td", {}, p.last_pass_commit ? el("code", {}, shortSha(p.last_pass_commit)) : "-"),
