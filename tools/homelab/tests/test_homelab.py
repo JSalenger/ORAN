@@ -118,6 +118,23 @@ class Doctor(unittest.TestCase):
         self.assertEqual([x.status for x in r[:2]], [d.FAIL, d.FAIL])
 
 
+class ClockSync(unittest.TestCase):
+    def test_timedatectl_yes(self):
+        h = FakeHost(cmds={("timedatectl", "show", "-p", "NTPSynchronized", "--value"): Proc(0, "yes\n")})
+        self.assertEqual(d.check_clock_sync(h)[0].status, d.PASS)
+
+    def test_timedatectl_no(self):
+        h = FakeHost(cmds={("timedatectl", "show", "-p", "NTPSynchronized", "--value"): Proc(0, "no\n")})
+        self.assertEqual(d.check_clock_sync(h)[0].status, d.WARN)
+
+    def test_chrony_fallback(self):
+        h = FakeHost(cmds={("chronyc", "tracking"): Proc(0, "Leap status     : Normal\n")})
+        self.assertEqual(d.check_clock_sync(h)[0].status, d.PASS)
+
+    def test_unknown(self):
+        self.assertEqual(d.check_clock_sync(FakeHost())[0].status, d.INFO)
+
+
 class Cli(unittest.TestCase):
     def test_up_dry_run(self):
         host = FakeHost({"/etc/open5gs/amf.yaml": "mcc: 999\nmnc: 70\ntac: 1\n"},
