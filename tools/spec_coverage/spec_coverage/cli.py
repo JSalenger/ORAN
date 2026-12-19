@@ -5,9 +5,10 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
-from . import __version__
+from . import SCHEMA_VERSION, __version__
 from .diff import diff_scans, load, render_diff
 from .report import render, summary
 from .scan import CATALOG_DIR, run_scan
@@ -45,7 +46,7 @@ def main(argv: list[str] | None = None) -> int:
             if not p.is_file():
                 print(f"error: {p} is not a file", file=sys.stderr)
                 return 2
-        d = diff_scans(load(args.old), load(args.new))
+        d = {"kind": "spec_coverage_diff", "schema_version": SCHEMA_VERSION, **diff_scans(load(args.old), load(args.new))}
         md = render_diff(d, args.max_list)
         if args.json:
             args.json.parent.mkdir(parents=True, exist_ok=True)
@@ -66,6 +67,8 @@ def main(argv: list[str] | None = None) -> int:
     cross = None
     if args.seed and Path(args.seed).is_file():
         cross = cross_check(args.seed, scan["items"])
+    scan = {"kind": "spec_coverage", "schema_version": SCHEMA_VERSION,
+            "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), **scan}
     scan["summary"] = summary(scan["items"])
     scan["tool"] = {"name": "oran-spec-coverage", "version": __version__}
     if cross is not None:

@@ -1,0 +1,2 @@
+[console_scripts]
+oran-homelab = oran_homelab.cli:main
