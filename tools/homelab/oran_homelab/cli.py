@@ -141,6 +141,9 @@ def cmd_program_sim(args, cfg, ctx) -> int:
         print("Nothing was written. Re-run with --write to program the card. A card accepts only three wrong ADM1 attempts "
               "before it locks for good, so check the PIN first. Open5GS is updated after a successful write.")
         return 0
+    if adm is None:
+        print("No ADM1 PIN available; refusing to write the card.", file=sys.stderr)
+        return 1
     cmd = simtools.build_pysim_command(tool, s, cfg.plmn, args.reader, args.card_type, adm)
     proc = ctx.host.run(cmd, timeout=120)
     if proc.rc != 0:
