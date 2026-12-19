@@ -1,18 +1,25 @@
 name: Simulated phone attach
 
 # Builds OCUDU (gNB), srsUE and Open5GS, attaches a simulated phone over a ZMQ virtual radio,
-# pings through the core and runs the ORAN attach tracer on the logs.
+# pings through the core and runs the ORAN attach tracer on the logs. Then a soak: 2 to 4 srsUE processes share the gNB
+# through the ZMQ broker (tools/soak/oran_soak/zmq_broker.py) while oran-soak churns attach/detach and runs iperf3.
 on:
   push:
     branches: [main, "claude/**"]
-    paths: [ci/attach/**, tools/homelab/**, .github/workflows/attach.yml]
+    paths: [ci/attach/**, tools/homelab/**, tools/soak/**, .github/workflows/attach.yml]
   pull_request:
-    paths: [ci/attach/**, tools/homelab/**, .github/workflows/attach.yml]
+    paths: [ci/attach/**, tools/homelab/**, tools/soak/**, .github/workflows/attach.yml]
   workflow_dispatch:
     inputs:
       ocudu_ref:
         description: OCUDU branch or tag to test
         default: dev
+      soak_ues:
+        description: UEs in the soak (2 to 4)
+        default: "3"
+      soak_duration:
+        description: Soak length in seconds
+        default: "300"
   schedule:
     - cron: "17 3 * * *"   # nightly, catches upstream OCUDU regressions
 
@@ -125,12 +132,78 @@ jobs:
             --json $out/ladder.json --svg-dir $out/ladder | tee $out/ladder.txt || true
           { echo '### Attach ladder'; echo '```'; head -c 20000 $out/ladder.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Soak with several phones through the ZMQ broker
+        id: soak
+        if: always()
+        working-directory: ci/attach
+        env:
+          SOAK_UES: ${{ inputs.soak_ues || '3' }}
+          SOAK_DURATION: ${{ inputs.soak_duration || '300' }}
+        run: |
+          set +e
+          docker compose exec -d core iperf3 -s -B 10.45.0.1
+          sleep 2
+          docker compose exec -T -e SOAK_UES -e SOAK_DURATION -e GITHUB_SHA ran /run_soak.sh
+          echo "rc=$?" >> "$GITHUB_OUTPUT"
+          docker compose logs --no-color core | sed 's/\x1b\[[0-9;]*m//g' > out/core-soak.log
+          exit 0
+
+      - name: Show soak results
+        if: always()
+        shell: bash
+        working-directory: ci/attach/out
+        run: |
+          set +e +o pipefail
+          show() { echo "::group::$1"; shift; "$@" 2>&1 | cut -c1-240; echo; echo "::endgroup::"; }
+          show "broker.log (tail)" tail -40 soak/broker.log
+          show "gnb.log (warnings and errors)" sh -c 'grep -E "\[(W|E)\]" soak/gnb.log | cut -c1-200 | sort | uniq -c | sort -rn | head -40'
+          for f in soak/ue*.log; do case "$f" in *.srs.log) continue;; esac; show "$f" grep -v "real-time priority" "$f"; done
+          show "ue srs logs (NAS, RRC, warnings, errors)" sh -c 'for f in soak/ue*.srs.log; do echo "== $f"; grep -E "NAS5G|RRC-NR|\[(W|E)\]" "$f" | head -40; done'
+          show "core.log (AMF/SMF/UPF, tail)" sh -c 'grep -E "\[(amf|smf|upf)\]" core-soak.log | tail -60'
+          if [ -s soak-register.json ]; then
+            python3 - <<'PY'
+          import json
+          d = json.load(open("soak-register.json"))
+          s = d["soak"]
+          lines = [f"Soak {s['duration_s']}s, {s['ues']} UEs: attach {s['attach_ok']}/{s['attach_attempts']}, detach {s['detach_ok']}/{s['detach_attempts']}, Mbit/s min/med/max {s['mbps_min']}/{s['mbps_median']}/{s['mbps_max']}"]
+          for f in sorted(d["failures"], key=lambda f: f["t_s"]):
+              lines.append(f"  t={f['t_s']}s {f['kind']} {f['component']} x{f['count']} {f['detail'][:110]}")
+          print("\n".join(lines))
+          open("soak-summary.txt", "w").write("\n".join(lines) + "\n")
+          print("SOAK_REGISTER_JSON_BEGIN")
+          print(json.dumps(d, separators=(",", ":")))
+          print("SOAK_REGISTER_JSON_END")
+          PY
+            { echo '### Soak'; echo '```'; head -c 20000 soak-summary.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No soak register was written"
+          fi
+          exit 0
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: attach-logs
           path: ci/attach/out
           if-no-files-found: warn
+
+      - name: Fail if the soak crashed or never attached
+        if: always()
+        working-directory: ci/attach/out
+        run: |
+          python3 - <<'PY'
+          import json, sys
+          try:
+              d = json.load(open("soak-register.json"))
+          except (OSError, ValueError):
+              sys.exit("the soak wrote no register")
+          bad = [f for f in d["failures"] if f["kind"] in ("crash", "assert") and f["component"] in ("gnb", "core", "broker")]
+          for f in bad:
+              print("::error::" + f["kind"] + " in " + f["component"] + ": " + f["detail"][:200])
+          if d["soak"]["attach_ok"] == 0:
+              print("::error::no UE attached during the soak")
+          sys.exit(1 if bad or d["soak"]["attach_ok"] == 0 else 0)
+          PY
 
       - name: Fail if the attach or ping failed
         if: always() && steps.attach.outputs.rc != '0'

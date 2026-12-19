@@ -1,0 +1,81 @@
+#!/bin/bash
+# Runs inside the `ran` container: several srsUE processes attach, churn and carry traffic through the ZMQ broker
+# (tools/soak/oran_soak/zmq_broker.py) against one OCUDU gNB and the Open5GS core. Writes the oran-soak failure register
+# to /out/soak-register.json and the per-process logs to /out/soak/.
+# Env: SOAK_UES (2 to 4, default 3), SOAK_DURATION (seconds, default 300), SOAK_SEED (default 1).
+set -u
+UES=${SOAK_UES:-3}; DURATION=${SOAK_DURATION:-300}; SEED=${SOAK_SEED:-1}
+OUT=/out; WORK=$OUT/soak
+rm -rf "$WORK" "$OUT/soak-register.json"; mkdir -p "$WORK"
+export PYTHONDONTWRITEBYTECODE=1
+cd /homelab
+python3 - <<PY
+import sys; sys.path.insert(0, "/homelab")
+from oran_homelab.config import load
+from oran_homelab.render import render_gnb, render_srsue
+cfg = load("/homelab.toml")
+g = render_gnb(cfg, zmq=True)
+g = g.replace("addrs: 127.0.0.5", "addrs: 10.53.1.2").replace("bind_addrs: 127.0.0.1", "bind_addrs: 10.53.1.1")
+# gNB tx binds 2000 and rx connects to the broker on 2001; the broker fans the downlink out to every UE.
+old = "tx_port=tcp://127.0.0.1:2000,rx_port=tcp://127.0.0.1:2001"
+assert old in g, "gNB ZMQ device_args changed"
+g = g.replace(old, "tx_port=tcp://*:2000,rx_port=tcp://localhost:2001")
+g = g.replace("filename: /tmp/gnb.log", "filename: stdout")  # the soak harness reads the gNB log from the process output
+g = g.replace("/tmp/gnb_", "$OUT/gnb_soak_").replace("all_level: warning", "all_level: info")
+open("/tmp/gnb-soak.yml", "w").write(g)
+u = render_srsue(cfg)
+import re
+def sub(pat, rep):
+    global u
+    u, n = re.subn(pat, rep, u, flags=re.M)
+    assert n == 1, pat
+sub(r"^device_args = .*$", "device_args = tx_port=tcp://*:{ue_tx_port},rx_port=tcp://localhost:{ue_rx_port},base_srate=23.04e6")
+sub(r"^netns = .*$", "netns = ue{ue}")
+sub(r"^ip_devname = .*$", "ip_devname = tun_srs{ue}")
+sub(r"^imsi = .*$", "imsi = {imsi:015d}")
+sub(r"^filename = .*$", "filename = $WORK/ue{ue}.srs.log")
+sub(r"^all_level = warning$", "all_level = info")
+sub(r"^imei = .*$", "imei = 35349006987331{ue}")
+open("/tmp/ue.conf.tpl", "w").write(u)
+PY
+PL=$(python3 -c "print(','.join(str(x) for x in [0,3,6,9][:$UES]))")
+cat > /tmp/soak.toml <<TOML
+backend = "process"
+[work]
+dir = "$WORK"
+[broker]
+ues = $UES
+pathloss_db = [$PL]
+sample_rate = 23.04e6
+[[stack]]
+name = "gnb"
+cmd = ["gnb", "-c", "/tmp/gnb-soak.yml"]
+ready = "gNB started"
+ready_timeout_s = 90
+[ue]
+cmd = ["srsue", "{conf}"]
+conf_template = "/tmp/ue.conf.tpl"
+imsi_base = 1010000000001
+attach_ok = "PDU Session Establishment successful"
+attach_timeout_s = 60
+detach_signal = "SIGINT"
+detach_timeout_s = 15
+[traffic]
+cmd = ["ip", "netns", "exec", "ue{ue}", "iperf3", "-c", "10.45.0.1", "-t", "5"]
+mbps_regex = "([0-9.]+) Mbits/sec\\\\s+(?:\\\\d+\\\\s+)?sender"
+timeout_s = 30
+[churn]
+min_up_s = 45
+max_up_s = 90
+min_down_s = 5
+max_down_s = 15
+ramp_s = 20
+TOML
+for i in $(seq 0 $((UES - 1))); do ip netns add ue$i 2>/dev/null || true; done
+cd /soak
+python3 -m oran_soak /tmp/soak.toml --ues "$UES" --duration "$DURATION" --seed "$SEED" --traffic-every 20 --keep-going \
+    --json "$OUT/soak-register.json"
+rc=$?
+echo "oran-soak exit code $rc"
+# Exit 0 whenever a register was written: the workflow decides what counts as a failure.
+[ -s "$OUT/soak-register.json" ]

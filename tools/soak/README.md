@@ -27,6 +27,14 @@ the `process` backend then starts the broker first and fills `{ue_rx_port}` / `{
 Tested against fake ZMQ peers only. Not yet run against a real gNB + srsUE pair (no srsUE in the sandbox), so the start-up
 handshake and whether the UL block size matches the gNB (`--block-samples`, default 1 ms from `--sample-rate`) are unverified.
 
+### In CI (`.github/workflows/attach.yml`, `ci/attach/run_soak.sh`)
+After the single-phone attach, the workflow runs a soak in the same Docker stack: one OCUDU gNB, Open5GS, the broker and 2 to 4
+srsUE processes (default 3, 300 s; `workflow_dispatch` inputs `soak_ues` and `soak_duration`), each UE in its own network
+namespace with its own SIM and IP, attach/detach churn plus an iperf3 run through one attached UE every 20 s. The register
+is written to `ci/attach/out/soak-register.json` (artifact `attach-logs`, and echoed in the job log between
+`SOAK_REGISTER_JSON_BEGIN` and `SOAK_REGISTER_JSON_END`). The job fails on a gNB/core crash or assert, or if no UE attached at all;
+other findings (warnings, failed attaches, throughput drops) are reported but do not gate yet.
+
 Tests: `python -m unittest discover -s tools/soak/tests`
 
 ## Hardware-free run that works today (`testmode` backend)
