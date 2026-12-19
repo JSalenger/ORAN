@@ -81,15 +81,20 @@ jobs:
 
       - name: Show logs
         if: always()
+        shell: bash
         working-directory: ci/attach/out
         run: |
-          for f in ue.stdout.log ue.log ue_ip.log ping.log; do echo "::group::$f"; tail -n 80 "$f" 2>/dev/null; echo "::endgroup::"; done
-          echo "::group::gnb.log (warnings, errors, RRC, NGAP)"
-          grep -E "\[(W|E)\]|RRC|NGAP|ngap|rrc" gnb.log | head -150
-          echo "::endgroup::"
-          echo "::group::core.log (AMF/SMF/UPF, no SBI chatter)"
-          grep -E "\[(amf|smf|upf)\]" core.log | head -150
-          echo "::endgroup::"
+          set +e +o pipefail
+          show() { echo "::group::$1"; shift; "$@" 2>&1 | cut -c1-240; echo; echo "::endgroup::"; }
+          show "ue.stdout.log" grep -v "real-time priority" ue.stdout.log
+          show "ue.log (no PDCCH noise)" sh -c 'grep -v "PDCCH\|Discarded" ue.log | head -150'
+          show "ue_ip.log" cat ue_ip.log
+          show "ping.log" cat ping.log
+          show "gnb.stdout.log" cat gnb.stdout.log
+          show "gnb.log (head, no noise)" sh -c 'grep -v "zmq:\|Scheduling priority" gnb.log | head -120'
+          show "gnb.log (RRC, NGAP, warnings, errors)" sh -c 'grep -E "\[(W|E)\]|RRC|NGAP|ngap|rrc" gnb.log | head -150'
+          show "core.log (AMF/SMF/UPF only)" sh -c 'grep -E "\[(amf|smf|upf)\]" core.log | tail -150'
+          exit 0
 
       - name: Trace the attach
         shell: bash
