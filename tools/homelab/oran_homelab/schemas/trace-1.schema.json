@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "oran-trace-1",
+  "title": "oran-homelab trace output (attach stage tracer)",
+  "type": "object",
+  "required": [
+    "kind",
+    "schema_version",
+    "complete",
+    "stages",
+    "signatures",
+    "possible_spec_gaps"
+  ],
+  "properties": {
+    "kind": {
+      "const": "trace"
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "generated_at": {
+      "type": "string"
+    },
+    "complete": {
+      "type": "boolean"
+    },
+    "furthest_stage": {
+      "type": "string"
+    },
+    "stopped_before": {
+      "type": "string"
+    },
+    "hint": {
+      "type": "string"
+    },
+    "stages": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "reached"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "reached": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "signatures": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "hint",
+          "count",
+          "example"
+        ],
+        "properties": {
+          "hint": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "example": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "possible_spec_gaps": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "recent_errors": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

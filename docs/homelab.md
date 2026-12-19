@@ -27,6 +27,8 @@ Use `--dry-run` to print every privileged command without running it.
 | `program-sim` | writes a `[[sim]]` to a sysmocom card with pySim, then adds the same subscriber to Open5GS (see below) |
 | `provision` | adds each `[[sim]]` to the Open5GS database with `open5gs-dbctl` (IMSI, Ki, OPc, APN) |
 | `nat` | enables IP forwarding, creates `ogstun` if missing, adds MASQUERADE and FORWARD rules for the UE subnet |
+| `report` | one redacted support archive (`.zip`) plus a standalone `report.html`: doctor, attach trace, newest soak and spec-coverage outputs, log tails. IMSI/IMEI, keys, secrets, IPs and MACs are replaced by stable placeholders (`IMSI-1`, `IP-2`). `--no-redact` keeps them. Flags: `--out`, `--soak`, `--spec`, `--gnb-log`, `--core-log` |
+| `schema` | `schema` lists output kinds, `schema KIND` prints a versioned JSON schema, `schema validate FILE` checks a diagnostic output |
 | `trace` | reads the gNB log (and optional Open5GS logs) and prints how far a phone attach got, the likely cause where it stopped, known failure signatures, and possible unsupported spec features. `--json out.json` writes a machine-readable report |
 | `selftest` | hardware-free test: renders ZMQ configs, starts the gNB and srsUE (from srsRAN_4G) against local Open5GS, waits, then runs `trace`. Exits 1 if the attach did not complete |
 | `check-config` | renders the gNB config and has `gnb --check_config` validate it without opening the radio, then explains any rejection in plain language (needs a `gnb` built from the JSalenger/ocudu fork) |
@@ -120,3 +122,17 @@ falling back to the file's modification time. The page shows trends over time, o
 diffs two runs of the same kind (stage progress, signature counts, new and resolved failures, spec items whose status changed).
 It listens on this machine only unless you pass `--host`; it has no login and shows raw log lines, so keep it off untrusted networks.
 It uses only the Python standard library and loads nothing from the internet.
+
+## Install and support reports
+
+```sh
+pip install .                  # from the repo root; one command, `oran-homelab`
+oran-homelab doctor --json runs/doctor.json
+oran-homelab soak scenarios/mock.toml --json runs/soak.json     # tools/soak, via the same entry point
+oran-homelab spec-coverage scan ../ocudu --json runs/spec.json  # tools/spec_coverage
+oran-homelab report --data runs --out support.zip               # support.zip + support.html
+```
+
+Every diagnostic JSON carries `kind` and `schema_version`; schemas ship in the package
+(`oran_homelab/schemas/<kind>-<version>.schema.json`). A breaking change bumps the version and adds a new schema
+file, so archived reports stay checkable. Redaction is pattern based: read an archive before sending it outside your organisation.

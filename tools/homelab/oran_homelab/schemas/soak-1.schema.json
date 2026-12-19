@@ -1,0 +1,194 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "oran-soak-1",
+  "title": "oran-soak failure register",
+  "type": "object",
+  "required": [
+    "kind",
+    "schema_version",
+    "complete",
+    "stages",
+    "signatures",
+    "possible_spec_gaps",
+    "failures",
+    "soak"
+  ],
+  "properties": {
+    "kind": {
+      "const": "soak"
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "generated_at": {
+      "type": "string"
+    },
+    "complete": {
+      "type": "boolean"
+    },
+    "furthest_stage": {
+      "type": "string"
+    },
+    "stopped_before": {
+      "type": "string"
+    },
+    "hint": {
+      "type": "string"
+    },
+    "stages": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "reached"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "reached": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "signatures": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "hint",
+          "count",
+          "example"
+        ],
+        "properties": {
+          "hint": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "example": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "possible_spec_gaps": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "recent_errors": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "failures": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "kind",
+          "component",
+          "t_s",
+          "detail",
+          "count"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "component": {
+            "type": "string"
+          },
+          "t_s": {
+            "type": "number"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "ue": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      }
+    },
+    "soak": {
+      "type": "object",
+      "required": [
+        "duration_s",
+        "ues",
+        "attach_attempts",
+        "attach_ok",
+        "detach_attempts",
+        "detach_ok"
+      ],
+      "properties": {
+        "duration_s": {
+          "type": "number"
+        },
+        "seed": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "ues": {
+          "type": "integer"
+        },
+        "attach_attempts": {
+          "type": "integer"
+        },
+        "attach_ok": {
+          "type": "integer"
+        },
+        "attach_success_rate": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "detach_attempts": {
+          "type": "integer"
+        },
+        "detach_ok": {
+          "type": "integer"
+        },
+        "mbps_min": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "mbps_median": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "mbps_max": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      }
+    }
+  }
+}

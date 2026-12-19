@@ -1,3 +1,43 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "oran-homelab"
+version = "0.1.0"
+description = "Open source 5G homelab diagnostics: B210 setup doctor, attach tracer, soak tests, spec coverage, support reports"
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.11"
+dependencies = []
+classifiers = [
+  "License :: OSI Approved :: Apache Software License",
+  "Programming Language :: Python :: 3",
+  "Topic :: System :: Networking",
+]
+
+[project.optional-dependencies]
+zmq = ["numpy", "pyzmq"]
+
+[project.urls]
+Homepage = "https://github.com/JSalenger/ORAN"
+
+# One command: `oran-homelab doctor|trace|report|dashboard|schema|soak|spec-coverage ...`
+[project.scripts]
+oran-homelab = "oran_homelab.cli:main"
+
+[tool.setuptools]
+packages = ["oran_homelab", "oran_soak", "spec_coverage"]
+
+[tool.setuptools.package-dir]
+oran_homelab = "tools/homelab/oran_homelab"
+oran_soak = "tools/soak/oran_soak"
+spec_coverage = "tools/spec_coverage/spec_coverage"
+
+[tool.setuptools.package-data]
+oran_homelab = ["dashboard_static/*", "schemas/*.json"]
+spec_coverage = ["catalog/*.json"]
+
 # Shared lint and type-check settings for the Python tools under tools/.
 [tool.ruff]
 line-length = 120

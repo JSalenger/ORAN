@@ -6,7 +6,7 @@ import json
 from collections import Counter
 from pathlib import Path
 
-from .model import IMPLEMENTED, PACKED_UNUSED, STATUSES, TEST_ONLY
+from .model import IMPLEMENTED, PACKED_UNUSED, TEST_ONLY
 
 # Ranking used to call a change an improvement or a regression.
 RANK = {"missing": 0, PACKED_UNUSED: 1, TEST_ONLY: 2, IMPLEMENTED: 3}
