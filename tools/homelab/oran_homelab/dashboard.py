@@ -187,7 +187,7 @@ def trend(store: Store, kind: str) -> list[dict]:
 _RUN_ID = re.compile(r"^[\w.\- /]+\.json$")
 
 
-def make_handler(store: Store):
+def make_handler(store: Store, revisit: str | None = None, repo: str | None = None):
     class Handler(BaseHTTPRequestHandler):
         server_version = "oran-dashboard"
 
@@ -223,6 +223,16 @@ def make_handler(store: Store):
                 if ga[0] != gb[0]:
                     return self._json({"error": f"cannot compare a {ga[0]} run with a {gb[0]} run"}, 400)
                 return self._json({"a": q["a"], "b": q["b"], **diff(ga[0], ga[1], gb[1])})
+            if url.path == "/gaps":
+                with open(os.path.join(STATIC_DIR, "gaps.html"), "rb") as f:
+                    return self._send(200, f.read(), "text/html; charset=utf-8")
+            if url.path in ("/api/gaps", "/api/gaps/trend", "/api/stamp"):
+                from . import gaps  # imported here because gaps imports this module
+                if url.path == "/api/stamp":
+                    return self._json({"stamp": gaps.stamp(store.root, revisit)})
+                if url.path == "/api/gaps/trend":
+                    return self._json({"points": gaps.trend(store.root), "history": gaps.history(store.root)})
+                return self._json(gaps.build(store.root, revisit, repo or gaps.DEFAULT_REPO))
             if url.path == "/api/trend":
                 return self._json({"points": trend(store, q.get("kind", ""))})
             self._json({"error": "not found"}, 404)
@@ -233,15 +243,15 @@ def make_handler(store: Store):
     return Handler
 
 
-def make_server(root: str, host: str = "127.0.0.1", port: int = 8765) -> ThreadingHTTPServer:
-    return ThreadingHTTPServer((host, port), make_handler(Store(root)))
+def make_server(root: str, host: str = "127.0.0.1", port: int = 8765, revisit: str | None = None, repo: str | None = None) -> ThreadingHTTPServer:
+    return ThreadingHTTPServer((host, port), make_handler(Store(root), revisit, repo))
 
 
-def serve(root: str, host: str, port: int) -> int:
+def serve(root: str, host: str, port: int, revisit: str | None = None, repo: str | None = None) -> int:
     if not os.path.isdir(root):
         print(f"{root} is not a folder. Put tool JSON outputs there (trace --json, doctor --json, spec_coverage scan --json, oran-soak --json).", file=sys.stderr)
         return 2
-    srv = make_server(root, host, port)
+    srv = make_server(root, host, port, revisit, repo)
     shown = f"http://{host}:{srv.server_address[1]}/"
     n = len(Store(root).scan())
     print(f"Dashboard on {shown} reading {n} run(s) from {os.path.abspath(root)} (Ctrl-C to stop).")
@@ -256,8 +266,8 @@ def serve(root: str, host: str, port: int) -> int:
     return 0
 
 
-def serve_in_thread(root: str) -> tuple[ThreadingHTTPServer, threading.Thread]:
-    srv = make_server(root, port=0)
+def serve_in_thread(root: str, revisit: str | None = None) -> tuple[ThreadingHTTPServer, threading.Thread]:
+    srv = make_server(root, port=0, revisit=revisit)
     t = threading.Thread(target=srv.serve_forever, daemon=True)
     t.start()
     return srv, t

@@ -302,16 +302,47 @@ def cmd_selftest(args, cfg, ctx) -> int:
 def cmd_dashboard(args, cfg, ctx) -> int:
     """Serves the diagnostics dashboard over a folder of tool JSON outputs (trace/doctor/soak/spec-coverage)."""
     from . import dashboard
-    return dashboard.serve(os.path.expanduser(args.data), args.host, args.port)
+    return dashboard.serve(os.path.expanduser(args.data), args.host, args.port, args.revisit, args.repo)
 
 
-COMMANDS = {"dashboard": cmd_dashboard, "check-config": cmd_check_config, "selftest": cmd_selftest, "trace": cmd_trace, "doctor": cmd_doctor, "render": cmd_render, "install-core": cmd_install_core,
+def cmd_gaps(args, cfg, ctx) -> int:
+    """What the gNB is missing. Actions: show (default), snapshot (append totals to gaps-history.jsonl), issues (open GitHub issues)."""
+    from . import gaps
+    data = os.path.expanduser(args.data)
+    if not os.path.isdir(data):
+        print(f"{data} is not a folder. Put spec_coverage scan JSON (and trace/doctor JSON) there, or pass --data.", file=sys.stderr)
+        return 2
+    model = gaps.build(data, args.revisit, args.repo)
+    if args.action == "snapshot":
+        line = gaps.snapshot(data, args.revisit)
+        print(json.dumps(line) if line else "No change since the last snapshot.")
+        return 0
+    if args.action == "issues":
+        if not args.create:
+            todo = [i for i in model["items"] if i["issue"]["state"] == "none" and {t["id"]: t["rank"] for t in model["tiers"]}[i["tier"]] <= {t["id"]: t["rank"] for t in model["tiers"]}[args.tier]]
+            print(f"{len(todo)} item(s) in tier {args.tier} or above have no issue yet. Add --create to open them on {args.repo} (needs `gh auth login`), {args.limit} at a time.")
+            return 0
+        made = gaps.create_issues(data, model, args.tier, args.limit)
+        for m in made:
+            print(m.get("url") or f"FAILED {m['id']}: {m['error']}")
+        return 1 if any("error" in m for m in made) else 0
+    if args.action != "show":
+        print(f"unknown gaps action {args.action!r}: use show, snapshot or issues", file=sys.stderr)
+        return 2
+    if args.json:
+        write_json(args.json, model)
+    print(gaps.render_text(model, args.tier, args.protocol, args.limit))
+    return 0
+
+
+COMMANDS = {"gaps": cmd_gaps, "dashboard": cmd_dashboard, "check-config": cmd_check_config, "selftest": cmd_selftest, "trace": cmd_trace, "doctor": cmd_doctor, "render": cmd_render, "install-core": cmd_install_core,
             "apply-core": cmd_apply_core, "provision": cmd_provision, "program-sim": cmd_program_sim, "nat": cmd_nat, "persist-nat": cmd_persist_nat, "unpersist-nat": cmd_unpersist_nat, "up": cmd_up}
 
 
 def main(argv=None, host=None) -> int:
     p = argparse.ArgumentParser(prog="oran-homelab", description="USRP B210 + Open5GS + OCUDU gNB homelab tooling")
     p.add_argument("command", choices=COMMANDS)
+    p.add_argument("action", nargs="?", default="show", help="gaps: show (default), snapshot or issues")
     p.add_argument("-c", "--config", default="homelab.toml")
     p.add_argument("--gnb-log", default="/tmp/gnb.log", help="trace: gNB log file")
     p.add_argument("--core-log", action="append", default=[], help="trace: extra core log, e.g. /var/log/open5gs/amf.log (repeatable)")
@@ -324,10 +355,16 @@ def main(argv=None, host=None) -> int:
     p.add_argument("--data", default=os.path.join(OUT_DIR, "runs"), help="dashboard: folder of tool JSON outputs to show")
     p.add_argument("--host", default="127.0.0.1", help="dashboard: address to listen on (default this machine only)")
     p.add_argument("--port", type=int, default=8765, help="dashboard: port")
+    p.add_argument("--tier", default="homelab", choices=["blocker", "homelab", "lab", "later", "niche"], help="gaps: list items down to this tier (default homelab)")
+    p.add_argument("--protocol", help="gaps show: only this protocol (rrc, ngap, f1ap, e1ap, mac, revisit, register, doctor)")
+    p.add_argument("--limit", type=int, default=25, help="gaps: items per tier to print, or issues to open per run")
+    p.add_argument("--revisit", help="gaps/dashboard: path to docs/revisit.md (default: the one in this checkout)")
+    p.add_argument("--repo", default="JSalenger/ORAN", help="gaps/dashboard: GitHub repo that issue links point at")
+    p.add_argument("--create", action="store_true", help="gaps issues: really open the issues (default only counts them)")
     p.add_argument("--dry-run", action="store_true", help="print the privileged commands instead of running them")
     args = p.parse_args(argv)
-    if args.command == "dashboard":  # needs no homelab.toml
-        return cmd_dashboard(args, None, None)
+    if args.command in ("dashboard", "gaps"):  # need no homelab.toml
+        return COMMANDS[args.command](args, None, None)
     try:
         cfg = load(args.config)
     except OSError as e:

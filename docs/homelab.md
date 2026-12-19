@@ -30,6 +30,7 @@ Use `--dry-run` to print every privileged command without running it.
 | `trace` | reads the gNB log (and optional Open5GS logs) and prints how far a phone attach got, the likely cause where it stopped, known failure signatures, and possible unsupported spec features. `--json out.json` writes a machine-readable report |
 | `selftest` | hardware-free test: renders ZMQ configs, starts the gNB and srsUE (from srsRAN_4G) against local Open5GS, waits, then runs `trace`. Exits 1 if the attach did not complete |
 | `check-config` | renders the gNB config and has `gnb --check_config` validate it without opening the radio, then explains any rejection in plain language (needs a `gnb` built from the JSalenger/ocudu fork) |
+| `gaps` | what the gNB is still missing, ranked by how much it matters: `gaps` (list), `gaps snapshot`, `gaps issues [--create]`. See [Missing features](#missing-features) |
 | `dashboard` | serves a local web page over a folder of JSON outputs (`trace --json`, `doctor --json`, `spec_coverage scan --json`, `oran-soak --json`, the fuzz importer): spec coverage by protocol, failures by stage and signature with example log lines, and diffs between two runs. See [Diagnostics dashboard](#diagnostics-dashboard) |
 | `up` | all of the above in order, runs the doctor, then starts `gnb` (refuses if any check fails) |
 
@@ -120,3 +121,37 @@ falling back to the file's modification time. The page shows trends over time, o
 diffs two runs of the same kind (stage progress, signature counts, new and resolved failures, spec items whose status changed).
 It listens on this machine only unless you pass `--host`; it has no login and shows raw log lines, so keep it off untrusted networks.
 It uses only the Python standard library and loads nothing from the internet.
+
+## Missing features
+
+One list of everything the gNB lacks, so you do not have to remember it. It merges the newest spec coverage scan
+(message level and IE level), `docs/revisit.md`, the newest failure register run and the newest doctor run in the runs
+folder. Every item gets a tier:
+
+| tier | meaning |
+|---|---|
+| `blocker` | blocks a phone attach or data path (a failed doctor check, an attach that stops, an untested hardware path) |
+| `homelab` | matters for a homelab gNB |
+| `lab` | matters for a lab or research customer (mobility, trace, beam management) |
+| `later` | enterprise or later |
+| `niche` | multicast, relay, sidelink, satellite: probably never |
+
+```bash
+python3 -m oran_homelab gaps --data docs/spec-coverage              # blockers and homelab items, grouped by area
+python3 -m oran_homelab gaps --tier niche --protocol ngap --limit 50 # everything for one protocol
+python3 -m oran_homelab dashboard --data docs/spec-coverage         # then open http://127.0.0.1:8765/gaps
+```
+
+- **Tiers** come from `oran_homelab/catalog/gap_rules.json` (first matching rule wins) and from the phone-attach seed
+  findings in the scan. In `docs/revisit.md`, add `<!-- tier: homelab -->` inside an item to set its tier.
+- **Trend:** the page and `/api/gaps/trend` draw open items per tier and per protocol for every scan in the runs
+  folder. `gaps snapshot` appends today's totals (all sources) to `gaps-history.jsonl`; run it from cron or after a scan.
+- **Auto-update:** drop a new scan JSON in the runs folder (or edit `revisit.md`) and the open page reloads within 15 s.
+- **GitHub issues:** each item links to its issue. Items with none link to a prefilled "new issue" page, nothing is
+  created until you submit it. `gaps issues` counts items without an issue, and `gaps issues --create --tier homelab
+  --limit 20` opens them with the `gh` CLI and records them in `gap-issues.json` in the runs folder (hand-edit that
+  file to link an existing issue: `{"revisit/hardware": 42}`). `--repo` changes the target repository.
+- **Dashboard panel:** `oran_homelab/plugins/gaps.py` is the "Missing features" panel (area `spec`) for the panel
+  overview described in [dashboard-plugins.md](dashboard-plugins.md). Table cells with an `href` are links.
+
+The scanner is name-based, so a gap is "where to look", and bench testing is the proof.

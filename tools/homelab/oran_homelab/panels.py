@@ -100,7 +100,7 @@ class Panel:
 
 
 # Widget dicts a panel's `view` may return. The page draws these generically, so adding a panel never needs new HTML.
-# A table cell is a plain value or {"text": ..., "level": "ok|warn|fail|info"}.
+# A table cell is a plain value or {"text": ..., "level": "ok|warn|fail|info", "href": "https://..."} (href makes it a link).
 WIDGETS = {
     "text": {"text": "str"},
     "stat": {"label": "str", "value": "any", "unit": "str?", "level": "level?"},
