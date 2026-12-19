@@ -1,0 +1,29 @@
+# Real run: OCUDU gNB + Open5GS + one srsUE process per simulated UE, all over ZMQ.
+# NOTE: srsUE ZMQ is point-to-point; N UEs need a ZMQ broker (GNU Radio flowgraph) between gNB and UEs. Set
+# `broker` stack entry below to your broker command. Paths are examples; edit for your machine.
+backend = "process"
+[work]
+dir = "/tmp/oran-soak"
+
+[[stack]]
+name = "gnb"
+cmd = ["gnb", "-c", "/tmp/oran-soak/gnb-zmq.yml"]
+ready = "Cell pci=.*|==== gNB started ==="
+ready_timeout_s = 60
+
+[ue]
+cmd = ["srsue", "{conf}"]
+conf_template = "/tmp/oran-soak/ue.conf.tpl"   # may use {ue} and {imsi}; give each UE its own ZMQ ports
+imsi_base = 1010123456000
+attach_ok = "PDU Session Establishment successful|Network attach successful"
+attach_timeout_s = 40
+detach_signal = "SIGINT"
+detach_timeout_s = 10
+
+[traffic]
+cmd = ["iperf3", "-c", "10.45.0.1", "-B", "{ue_ip}", "-t", "5"]
+mbps_regex = "([0-9.]+) Mbits/sec\\s+(?:\\d+\\s+)?sender"
+
+[churn]
+min_up_s = 30
+max_up_s = 120
