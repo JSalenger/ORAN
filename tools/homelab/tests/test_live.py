@@ -152,6 +152,14 @@ class Metrics(unittest.TestCase):
         self.assertFalse(mon.feed_metrics_line('{"rlc": {"x": 1}}'))
         self.assertEqual(len(mon.snapshot()["ues"]), 1)
 
+    def test_clamped_rsrp_means_no_measurement(self):
+        mon = Monitor()
+        r = json.loads(lines("gnb_metrics_degrading.jsonl")[0])
+        r["cells"][0]["ue_list"][0]["pusch_rsrp_db"] = -99.9000015258789
+        mon.feed_metrics(r)
+        self.assertIsNone(mon.snapshot()["ues"][0]["metrics"]["rsrp"])
+        self.assertNotIn("ue0:rsrp", snap_active(mon))
+
     def test_small_samples_give_no_bler(self):
         mon = Monitor()
         r = json.loads(lines("gnb_metrics_degrading.jsonl")[0])

@@ -213,7 +213,10 @@ class Monitor:
         def bler(ok, nok):
             return round(100.0 * nok / (ok + nok), 1) if ok + nok >= th["bler_min_samples"] else None
 
-        m = {"ts": ts, "rsrp": um.get("pusch_rsrp_db"), "snr": um.get("pusch_snr_db"), "pucch_snr": um.get("pucch_snr_db"), "cqi": um.get("cqi"),
+        rsrp = um.get("pusch_rsrp_db")
+        if isinstance(rsrp, (int, float)) and rsrp <= -99.9:
+            rsrp = None  # OCUDU clamps to -99.9 when it has no PUSCH measurement in the period (seen in the first real CI capture)
+        m = {"ts": ts, "rsrp": rsrp, "snr": um.get("pusch_snr_db"), "pucch_snr": um.get("pucch_snr_db"), "cqi": um.get("cqi"),
              "dl_mcs": um.get("dl_mcs"), "ul_mcs": um.get("ul_mcs"), "dl_brate": float(um.get("dl_brate", 0) or 0), "ul_brate": float(um.get("ul_brate", 0) or 0),
              "dl_bler": bler(dl_ok, dl_nok), "ul_bler": bler(ul_ok, ul_nok), "dl_tb": dl_ok + dl_nok, "ul_tb": ul_ok + ul_nok, "ta_ns": um.get("ta_ns"), "phr": um.get("last_phr"),
              "dl_ri": um.get("dl_ri"), "bsr": um.get("bsr")}
