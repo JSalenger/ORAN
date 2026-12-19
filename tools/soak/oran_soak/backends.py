@@ -110,6 +110,9 @@ class ProcessBackend(Backend):
                 stack.insert(0, entry)
         for s in stack:
             log = os.path.join(self.dir, f"{s['name']}.log")
+            if s.get("external"):  # started and checked by the caller: only read its log
+                self.tails.setdefault(s["name"], Tail(s.get("log", log)))
+                continue
             p = self._spawn(s["name"], s["cmd"], log)
             self.stack[s["name"]] = p
             if s.get("ready"):

@@ -40,49 +40,49 @@ open("/tmp/ue.conf.tpl", "w").write(u)
 PY
 PL=$(python3 -c "print(','.join(str(x) for x in [0,3,6,9][:$UES]))")
 
-# Pre-flight: the gNB only starts pulling downlink once its tx path is served. Find out which start-up order gets downlink
-# flowing on this machine (broker first, or gNB first) and use it for the soak. The result is printed for the job log.
+# Start the broker and the gNB here, not in the harness: the gNB sometimes starts without its downlink ever being pulled (its tx
+# ring then fills and the radio floods RF overflow warnings), so each start is checked and retried. The harness only reads the logs.
 BROKER_ARGS="--ues $UES --pathloss-db $PL --sample-rate 23.04e6 --realtime --stats-every 2"
-AFTER_STACK=false
-preflight() {  # $1 = broker_first | gnb_first
-    pkill -f zmq_broker.py 2>/dev/null; pkill -x gnb 2>/dev/null; sleep 1
+stop_stack() {
+    pkill -INT -x gnb 2>/dev/null; pkill -INT -f zmq_broker.py 2>/dev/null; sleep 3
+    pkill -9 -x gnb 2>/dev/null; pkill -9 -f zmq_broker.py 2>/dev/null; sleep 1
+}
+start_stack() {  # $1 = broker_first | gnb_first
+    stop_stack
+    mkdir -p "$WORK"; : > "$WORK/broker.log"; : > "$WORK/gnb.log"
     if [ "$1" = broker_first ]; then
-        python3 /soak/oran_soak/zmq_broker.py $BROKER_ARGS > /tmp/pf_broker.log 2>&1 &
-        sleep 1; gnb -c /tmp/gnb-soak.yml > /tmp/pf_gnb.log 2>&1 &
+        python3 /soak/oran_soak/zmq_broker.py $BROKER_ARGS > "$WORK/broker.log" 2>&1 &
+        sleep 1; gnb -c /tmp/gnb-soak.yml > "$WORK/gnb.log" 2>&1 &
     else
-        gnb -c /tmp/gnb-soak.yml > /tmp/pf_gnb.log 2>&1 &
-        for i in $(seq 1 30); do grep -q "gNB started" /tmp/pf_gnb.log && break; sleep 1; done
-        python3 /soak/oran_soak/zmq_broker.py $BROKER_ARGS > /tmp/pf_broker.log 2>&1 &
+        gnb -c /tmp/gnb-soak.yml > "$WORK/gnb.log" 2>&1 &
+        for i in $(seq 1 30); do grep -q "gNB started" "$WORK/gnb.log" && break; sleep 1; done
+        python3 /soak/oran_soak/zmq_broker.py $BROKER_ARGS > "$WORK/broker.log" 2>&1 &
     fi
     local dl=0
     for i in $(seq 1 25); do
-        dl=$(grep "broker: stats" /tmp/pf_broker.log | tail -1 | grep -o "'dl_blocks': [0-9]*" | grep -o "[0-9]*$")
+        dl=$(grep "broker: stats" "$WORK/broker.log" | tail -1 | grep -o "'dl_blocks': [0-9]*" | grep -o "[0-9]*$")
         [ "${dl:-0}" -gt 100 ] && break
         sleep 1
     done
-    echo "pre-flight $1: dl_blocks=${dl:-0} after $i s; $(grep 'broker: stats' /tmp/pf_broker.log | tail -1)"
-    pkill -INT -x gnb; pkill -INT -f zmq_broker.py; sleep 3; pkill -9 -x gnb 2>/dev/null; pkill -9 -f zmq_broker.py 2>/dev/null
+    echo "start $1: dl_blocks=${dl:-0} after $i s; $(grep 'broker: stats' "$WORK/broker.log" | tail -1)"
     [ "${dl:-0}" -gt 100 ]
 }
-if preflight broker_first; then :; elif preflight gnb_first; then AFTER_STACK=true; else echo "pre-flight: downlink never flowed in either order"; echo "--- pre-flight gnb log (no overflow lines), tail"; grep -v overflow /tmp/pf_gnb.log | tail -25 | cut -c1-200; fi
-cp /tmp/pf_*.log "$OUT/" 2>/dev/null
-mkdir -p "$WORK"
+UP=false
+for attempt in broker_first gnb_first broker_first gnb_first broker_first; do
+    if start_stack $attempt; then UP=true; break; fi
+    echo "--- downlink did not flow ($attempt); gnb log without overflow lines:"; grep -v overflow "$WORK/gnb.log" | tail -15 | cut -c1-200
+done
+$UP || echo "the downlink never flowed; the soak will report what it sees"
 cat > /tmp/soak.toml <<TOML
 backend = "process"
 [work]
 dir = "$WORK"
-[broker]
-ues = $UES
-pathloss_db = [$PL]
-sample_rate = 23.04e6
-stats_every = 10
-after_stack = $AFTER_STACK
-realtime = true   # pace the uplink replies to 1 ms blocks; without it the gNB reads its rx faster than real time and floods RF overflow warnings
+[[stack]]
+name = "broker"
+external = true
 [[stack]]
 name = "gnb"
-cmd = ["gnb", "-c", "/tmp/gnb-soak.yml"]
-ready = "gNB started"
-ready_timeout_s = 90
+external = true
 [ue]
 cmd = ["srsue", "{conf}"]
 conf_template = "/tmp/ue.conf.tpl"
@@ -109,5 +109,18 @@ python3 -m oran_soak /tmp/soak.toml --ues "$UES" --duration "$DURATION" --seed "
     --json "$OUT/soak-register.json"
 rc=$?
 echo "oran-soak exit code $rc"
+GNB_ALIVE=true; pgrep -x gnb >/dev/null || GNB_ALIVE=false
+BROKER_ALIVE=true; pgrep -f zmq_broker.py >/dev/null || BROKER_ALIVE=false
+stop_stack
+# The harness only reads the gNB and broker logs, so a process that died during the run is recorded here.
+python3 - "$OUT/soak-register.json" "$GNB_ALIVE" "$BROKER_ALIVE" <<'PY'
+import json, sys
+path, gnb, broker = sys.argv[1:4]
+d = json.load(open(path))
+for name, alive in (("gnb", gnb), ("broker", broker)):
+    if alive != "true":
+        d["failures"].append({"kind": "crash", "component": name, "t_s": d["soak"]["duration_s"], "detail": f"{name} was not running at the end of the soak", "ue": None, "count": 1})
+json.dump(d, open(path, "w"), indent=2)
+PY
 # Exit 0 whenever a register was written: the workflow decides what counts as a failure.
 [ -s "$OUT/soak-register.json" ]
