@@ -1,0 +1,19 @@
+# Open5GS 5G core built from source (no WebUI). MongoDB runs as a separate container (see compose.yml).
+# Build with: docker build --build-context ocudu=<path to ocudu checkout> -f Dockerfile.core .
+ARG BASE_IMAGE=ubuntu:24.04
+FROM ${BASE_IMAGE}
+ARG DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git build-essential meson ninja-build cmake \
+    flex bison libsctp-dev libgnutls28-dev libgcrypt-dev libssl-dev libidn-dev libmongoc-dev libbson-dev libyaml-dev \
+    libnghttp2-dev libmicrohttpd-dev libcurl4-gnutls-dev libtins-dev libtalloc-dev gettext iproute2 nftables \
+    iputils-ping netcat-openbsd python3-pip python3-click python3-pymongo python3-pyroute2 \
+    && rm -rf /var/lib/apt/lists/*
+ARG OPEN5GS_VERSION=v2.8.0
+WORKDIR /open5gs
+RUN git clone --depth 1 --branch ${OPEN5GS_VERSION} https://github.com/open5gs/open5gs /open5gs/src \
+    && cd /open5gs/src && meson build --prefix=/open5gs/install && ninja -C build && ninja -C build install
+RUN ln -s /open5gs/src/build /open5gs/build && ln -s /open5gs/src/build/tests/app/5gc /usr/local/bin/5gc
+COPY --from=ocudu docker/open5gs/open5gs-5gc.yml /open5gs/open5gs-5gc.yml.in
+COPY --from=ocudu docker/open5gs/add_users.py docker/open5gs/setup_tun.py /open5gs/
+COPY core-entrypoint.sh /open5gs/core-entrypoint.sh
+ENTRYPOINT ["/open5gs/core-entrypoint.sh"]

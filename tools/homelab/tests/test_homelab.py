@@ -179,3 +179,22 @@ class Zmq(unittest.TestCase):
     def test_selftest_dry_run(self):
         host = FakeHost({"/etc/open5gs/amf.yaml": "mcc: 001\n"}, tools=["gnb", "srsue", "open5gs-dbctl"])
         self.assertEqual(main(["selftest", "-c", EXAMPLE, "--dry-run"], host=host), 0)
+
+
+class RealLogs(unittest.TestCase):
+    """Fixtures are real OCUDU output captured from the CI attach job (see ci/attach)."""
+
+    def fixture(self, name):
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", name)) as f:
+            return f.read().splitlines()
+
+    def test_gnb_cannot_reach_amf(self):
+        from oran_homelab import trace as t
+        r = t.analyse(self.fixture("gnb_no_amf.log"))
+        self.assertEqual(r.stopped_before, "ng_setup")
+        self.assertIn("sctp_failed", r.signatures)
+
+    def test_zmq_gains_are_not_positive(self):
+        y = render_gnb(good_cfg(), zmq=True)
+        self.assertIn("tx_gain: 0\n", y)
+        self.assertNotIn("otw_format", y)

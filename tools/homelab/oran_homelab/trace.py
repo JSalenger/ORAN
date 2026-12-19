@@ -48,7 +48,8 @@ SIGNATURES = [
     (r"Cannot find (SUCI|IMSI)|No (Subscription|Subscriber)", "imsi_not_provisioned", "AMF doesn't know this IMSI: run `provision`."),
     (r"MAC failure|Synch failure|Authentication failure", "auth_failure", "Ki/OPc on the SIM don't match the Open5GS subscriber."),
     (r"Registration reject\s*\[?(\d+)", "registration_reject", "Core rejected the registration; the number is the 5GMM cause (TS 24.501 9.11.3.2)."),
-    (r"(?i)connection refused|SCTP.*(fail|abort)", "sctp_failed", "SCTP to the AMF failed: is Open5GS AMF running and listening?"),
+    (r"(?i)connection refused|SCTP.*(fail|abort)|Failed to establish N2 TNL connection", "sctp_failed",
+     "SCTP to the AMF failed: is Open5GS AMF running and listening, and does the kernel support SCTP (modprobe sctp)?"),
 ]
 
 # Lines that suggest a spec feature the stack does not provide. Feeds the "missing features" register.
