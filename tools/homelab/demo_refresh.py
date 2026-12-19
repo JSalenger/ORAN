@@ -37,16 +37,18 @@ def _secs(h: str, m: str, s: str) -> float:
     return int(h) * 3600 + int(m) * 60 + float(s)
 
 
-def attach_recording() -> dict:
+def attach_recording(gnb_log: str | None = None, core_log: str | None = None, recorded_on: str | None = None) -> dict:
     fx = os.path.join(ROOT, "tools", "homelab", "tests", "fixtures")
+    gnb_log = gnb_log or os.path.join(fx, "gnb_attach_ok.log")
+    core_log = core_log or os.path.join(fx, "core_attach_ok.log")
     ev = []
-    with open(os.path.join(fx, "gnb_attach_ok.log"), encoding="utf-8") as f:
+    with open(gnb_log, encoding="utf-8", errors="replace") as f:
         for line in f:
             m = GNB_TS.match(line.rstrip("\n"))
             if m:
                 y, mo, d, h, mi, s, comp, lvl, msg = m.groups()
                 ev.append({"t": _secs(h, mi, s), "src": "gnb", "comp": comp.strip(), "lvl": lvl, "msg": msg, "raw": line.rstrip("\n")})
-    with open(os.path.join(fx, "core_attach_ok.log"), encoding="utf-8") as f:
+    with open(core_log, encoding="utf-8", errors="replace") as f:
         for line in f:
             m = CORE_TS.match(line.rstrip("\n"))
             if m:
@@ -78,7 +80,7 @@ def attach_recording() -> dict:
         out.append(item)
     final = trace.analyse(gnb_lines)
     return {"events": out, "duration_s": round(clock, 2), "stages": [{"id": s, "title": t} for s, t, _ in final.stages],
-            "complete": final.complete, "recorded_on": "GitHub Actions runner, 2026-12-19, OCUDU gnb + Open5GS + srsUE over ZMQ (no radio)"}
+            "complete": final.complete, "recorded_on": recorded_on or "GitHub Actions runner, 2026-12-19, OCUDU gnb + Open5GS + srsUE over ZMQ (no radio)"}
 
 
 def soak_recording(ues: int = 6, duration: float = 600.0, seed: int = 1) -> dict:
@@ -160,7 +162,12 @@ def sample_history() -> dict:
 def main() -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--spec", default=os.path.join(ROOT, "docs", "spec-coverage", "ocudu-dev.json"))
+    p.add_argument("--attach-gnb-log", help="replay this gnb.log (from a CI attach run) instead of the committed fixture")
+    p.add_argument("--attach-core-log", help="core.log to go with --attach-gnb-log")
+    p.add_argument("--attach-note", help="'recorded on' text for the replayed attach, e.g. the CI run and date")
     a = p.parse_args()
+    if bool(a.attach_gnb_log) != bool(a.attach_core_log):
+        p.error("--attach-gnb-log and --attach-core-log go together")
     os.makedirs(OUT, exist_ok=True)
     soak = soak_recording()
     for d in ("runs", "fixtures"):
@@ -169,7 +176,7 @@ def main() -> int:
         os.makedirs(os.path.dirname(os.path.join(OUT, name)), exist_ok=True)
         with open(os.path.join(OUT, name), "w", encoding="utf-8") as f:
             json.dump(doc, f, separators=(",", ":"))
-    for name, doc in (("attach.json", attach_recording()), ("soak.json", soak), ("spec.json", spec_summary(a.spec))):
+    for name, doc in (("attach.json", attach_recording(a.attach_gnb_log, a.attach_core_log, a.attach_note)), ("soak.json", soak), ("spec.json", spec_summary(a.spec))):
         with open(os.path.join(OUT, name), "w", encoding="utf-8") as f:
             json.dump(doc, f, separators=(",", ":"))
         print(f"wrote {name} ({os.path.getsize(os.path.join(OUT, name))} bytes)")
