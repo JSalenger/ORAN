@@ -302,7 +302,7 @@ def cmd_selftest(args, cfg, ctx) -> int:
 def cmd_dashboard(args, cfg, ctx) -> int:
     """Serves the diagnostics dashboard over a folder of tool JSON outputs (trace/doctor/soak/spec-coverage)."""
     from . import dashboard
-    return dashboard.serve(os.path.expanduser(args.data), args.host, args.port)
+    return dashboard.serve(os.path.expanduser(args.data), args.host, args.port, args.plugins)
 
 
 COMMANDS = {"dashboard": cmd_dashboard, "check-config": cmd_check_config, "selftest": cmd_selftest, "trace": cmd_trace, "doctor": cmd_doctor, "render": cmd_render, "install-core": cmd_install_core,
@@ -324,6 +324,7 @@ def main(argv=None, host=None) -> int:
     p.add_argument("--data", default=os.path.join(OUT_DIR, "runs"), help="dashboard: folder of tool JSON outputs to show")
     p.add_argument("--host", default="127.0.0.1", help="dashboard: address to listen on (default this machine only)")
     p.add_argument("--port", type=int, default=8765, help="dashboard: port")
+    p.add_argument("--plugins", action="append", default=[], metavar="DIR", help="dashboard: extra folder of panel plugins (*.py and *.panel.json), repeatable")
     p.add_argument("--dry-run", action="store_true", help="print the privileged commands instead of running them")
     args = p.parse_args(argv)
     if args.command == "dashboard":  # needs no homelab.toml

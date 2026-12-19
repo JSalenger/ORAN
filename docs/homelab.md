@@ -107,6 +107,8 @@ against a mock device, never real hardware, so the B210 stays the supported path
 
 ## Diagnostics dashboard
 
+The dashboard opens on an overview with one health status for the whole setup (radio, clock, core, gNB, UEs, tests, spec gaps, host). New data sources plug in as panels without editing the dashboard: see [Dashboard panels and plugins](dashboard-plugins.md).
+
 ```
 python3 -m oran_homelab doctor --json ~/.oran-homelab/runs/doctor-1.json
 python3 -m oran_homelab trace  --json ~/.oran-homelab/runs/attach-1.json
