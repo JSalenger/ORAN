@@ -1,6 +1,6 @@
 {
  "spec": "3GPP TS 38.321 (Table 6.2.1-1, 6.2.1-2)",
- "note": "Hand-curated from the Rel-15 core table plus the RedCap/Rel-17 entries OCUDU knows about. Rel-16/17 eLCID CEs (enhanced beam failure recovery, sidelink, etc.) are not listed yet: extend this file.",
+ "note": "Hand-curated: Rel-15 LCID tables, RedCap/NTN entries, and the main Rel-16/17 eLCID CEs by name (eLCID values are not recorded; matching is by identifier pattern, so extend the patterns if OCUDU names things differently).",
  "items": [
   {
    "id": "mac.dl.ccch",
@@ -326,11 +326,13 @@
    "name": "Multiple Entry PHR (4 octet Ci)",
    "group": "UL-SCH",
    "lcid": "54",
-   "symbols": [],
-   "patterns": [
-    "multiple_?entry_?phr|\\bME_?PHR|MULTI_?PHR"
+   "symbols": [
+    "lcid_ul_sch_t::ME_PHR_4_OCTET"
    ],
-   "defs_files": [],
+   "patterns": [],
+   "defs_files": [
+    "include/ocudu/ran/logical_channel/lcid_ul_sch.h"
+   ],
    "note": ""
   },
   {
@@ -352,11 +354,13 @@
    "name": "Multiple Entry PHR (1 octet Ci)",
    "group": "UL-SCH",
    "lcid": "56",
-   "symbols": [],
-   "patterns": [
-    "multiple_?entry_?phr|\\bME_?PHR|MULTI_?PHR"
+   "symbols": [
+    "lcid_ul_sch_t::ME_PHR_1_OCTET"
    ],
-   "defs_files": [],
+   "patterns": [],
+   "defs_files": [
+    "include/ocudu/ran/logical_channel/lcid_ul_sch.h"
+   ],
    "note": ""
   },
   {
@@ -455,6 +459,174 @@
    "defs_files": [
     "include/ocudu/ran/logical_channel/lcid_ul_sch.h"
    ],
+   "note": ""
+  },
+  {
+   "id": "mac.dl.differential_koffset",
+   "name": "Differential Koffset (NTN, Rel-17)",
+   "group": "DL-SCH",
+   "lcid": "eLCID",
+   "symbols": [],
+   "patterns": [
+    "differential_?koffset"
+   ],
+   "defs_files": [],
+   "note": ""
+  },
+  {
+   "id": "mac.dl.absolute_ta_cmd",
+   "name": "Absolute Timing Advance Command (NTN, Rel-17)",
+   "group": "DL-SCH",
+   "lcid": "eLCID",
+   "symbols": [],
+   "patterns": [
+    "absolute_?ta"
+   ],
+   "defs_files": [],
+   "note": ""
+  },
+  {
+   "id": "mac.dl.enh_tci_states_pdsch",
+   "name": "Enhanced TCI States Activation/Deactivation for UE-specific PDSCH (Rel-16)",
+   "group": "DL-SCH",
+   "lcid": "eLCID",
+   "symbols": [],
+   "patterns": [
+    "enhanced_?tci"
+   ],
+   "defs_files": [],
+   "note": ""
+  },
+  {
+   "id": "mac.dl.unified_tci_states",
+   "name": "Unified TCI States Activation/Deactivation (Rel-17)",
+   "group": "DL-SCH",
+   "lcid": "eLCID",
+   "symbols": [],
+   "patterns": [
+    "unified_?tci"
+   ],
+   "defs_files": [],
+   "note": ""
+  },
+  {
+   "id": "mac.dl.enh_pucch_spatial_relation",
+   "name": "Enhanced PUCCH spatial relation Activation/Deactivation (Rel-16)",
+   "group": "DL-SCH",
+   "lcid": "eLCID",
+   "symbols": [],
+   "patterns": [
+    "enhanced_?pucch_?spatial"
+   ],
+   "defs_files": [],
+   "note": ""
+  },
+  {
+   "id": "mac.dl.enh_sp_ap_srs_spatial",
+   "name": "Enhanced SP/AP SRS spatial relation indication (Rel-16)",
+   "group": "DL-SCH",
+   "lcid": "eLCID",
+   "symbols": [],
+   "patterns": [
+    "enhanced_?(sp|ap)_?srs"
+   ],
+   "defs_files": [],
+   "note": ""
+  },
+  {
+   "id": "mac.dl.dupl_rlc_act",
+   "name": "Duplication RLC Activation/Deactivation (Rel-16)",
+   "group": "DL-SCH",
+   "lcid": "eLCID",
+   "symbols": [],
+   "patterns": [
+    "duplication_?rlc"
+   ],
+   "defs_files": [],
+   "note": ""
+  },
+  {
+   "id": "mac.dl.pos_meas_gap",
+   "name": "Positioning measurement gap Activation/Deactivation (Rel-17)",
+   "group": "DL-SCH",
+   "lcid": "eLCID",
+   "symbols": [],
+   "patterns": [
+    "pos\\w*_?meas\\w*_?gap_?act"
+   ],
+   "defs_files": [],
+   "note": ""
+  },
+  {
+   "id": "mac.ul.enh_bsr",
+   "name": "Enhanced BSR (IAB, Rel-16)",
+   "group": "UL-SCH",
+   "lcid": "eLCID",
+   "symbols": [],
+   "patterns": [
+    "enhanced_?bsr|\\bEXT_?LONG_?BSR"
+   ],
+   "defs_files": [],
+   "note": ""
+  },
+  {
+   "id": "mac.ul.pre_emptive_bsr",
+   "name": "Pre-emptive BSR (Rel-17)",
+   "group": "UL-SCH",
+   "lcid": "eLCID",
+   "symbols": [],
+   "patterns": [
+    "pre_?emptive_?bsr"
+   ],
+   "defs_files": [],
+   "note": ""
+  },
+  {
+   "id": "mac.ul.sidelink_bsr",
+   "name": "Sidelink BSR / Truncated Sidelink BSR",
+   "group": "UL-SCH",
+   "lcid": "eLCID",
+   "symbols": [],
+   "patterns": [
+    "sidelink_?bsr|sl_?bsr"
+   ],
+   "defs_files": [],
+   "note": ""
+  },
+  {
+   "id": "mac.ul.scell_bfr",
+   "name": "SCell beam failure recovery MAC CE (Short/Long)",
+   "group": "UL-SCH",
+   "lcid": "eLCID",
+   "symbols": [],
+   "patterns": [
+    "scell_?bfr|beam_?failure_?recovery_?(mac|ce)"
+   ],
+   "defs_files": [],
+   "note": ""
+  },
+  {
+   "id": "mac.ul.enh_bfr",
+   "name": "Enhanced beam failure recovery MAC CE (Rel-17)",
+   "group": "UL-SCH",
+   "lcid": "eLCID",
+   "symbols": [],
+   "patterns": [
+    "enhanced_?bfr"
+   ],
+   "defs_files": [],
+   "note": ""
+  },
+  {
+   "id": "mac.ul.desired_guard_symbol",
+   "name": "Desired guard symbol (IAB, Rel-17)",
+   "group": "UL-SCH",
+   "lcid": "eLCID",
+   "symbols": [],
+   "patterns": [
+    "desired_?guard_?symbol"
+   ],
+   "defs_files": [],
    "note": ""
   }
  ],

@@ -1,6 +1,6 @@
 # 5G spec coverage report
 
-Scanned: `claude/project-thread-nnmpqn` @ `d2d42df4aa` (2026-12-18) - sdap: make sure end marker without QFI is propagated to all DRBs  
+Scanned: `HEAD` @ `d2d42df4aa` (2026-12-18) - sdap: make sure end marker without QFI is propagated to all DRBs  
 Files read: 4492 production, 1183 test.
 
 **How to read this.** The generated ASN.1 codec is treated as the spec's message list. A message or field is *implemented* when hand-written production code references it, *packed-but-unused* when only the codec has it, and *missing* when not even the codec does. This is a name-based heuristic over source text: it shows where to look, it does not prove a feature works on air. Bench testing is the only proof.
@@ -25,7 +25,7 @@ Files read: 4492 production, 1183 test.
 | E1AP (TS 38.463) - message | 72 | 22 | 0 | 50 | 0 | 0 | 31% |
 | XnAP (TS 38.423) - message | 89 | 17 | 1 | 71 | 0 | 0 | 19% |
 | NRPPa (TS 38.455) - message | 39 | 16 | 2 | 21 | 0 | 0 | 41% |
-| MAC control elements (TS 38.321) - mac_ce | 34 | 17 | 5 | 1 | 11 | 0 | 50% |
+| MAC control elements (TS 38.321) - mac_ce | 48 | 18 | 5 | 1 | 24 | 0 | 38% |
 | NAS 5GMM/5GSM (TS 24.501) - nas_message | 44 | 0 | 0 | 0 | 0 | 44 | - |
 
 ## Cross-check against the hand-written gap spec
@@ -468,6 +468,19 @@ Files read: 4492 production, 1183 test.
 - 📦 `UL-SCH` **Recommended bit rate query** (symbol defined in the LCID enum but never used. LCID 53.)
 - ❌ `UL-SCH` **Multiple Entry PHR (4 octet Ci)** (LCID 54.)
 - ❌ `UL-SCH` **Multiple Entry PHR (1 octet Ci)** (LCID 56.)
+- ❌ `DL-SCH` **Absolute Timing Advance Command (NTN, Rel-17)** (LCID eLCID.)
+- ❌ `DL-SCH` **Enhanced TCI States Activation/Deactivation for UE-specific PDSCH (Rel-16)** (LCID eLCID.)
+- ❌ `DL-SCH` **Unified TCI States Activation/Deactivation (Rel-17)** (LCID eLCID.)
+- ❌ `DL-SCH` **Enhanced PUCCH spatial relation Activation/Deactivation (Rel-16)** (LCID eLCID.)
+- ❌ `DL-SCH` **Enhanced SP/AP SRS spatial relation indication (Rel-16)** (LCID eLCID.)
+- ❌ `DL-SCH` **Duplication RLC Activation/Deactivation (Rel-16)** (LCID eLCID.)
+- ❌ `DL-SCH` **Positioning measurement gap Activation/Deactivation (Rel-17)** (LCID eLCID.)
+- ❌ `UL-SCH` **Enhanced BSR (IAB, Rel-16)** (LCID eLCID.)
+- ❌ `UL-SCH` **Pre-emptive BSR (Rel-17)** (LCID eLCID.)
+- ❌ `UL-SCH` **Sidelink BSR / Truncated Sidelink BSR** (LCID eLCID.)
+- ❌ `UL-SCH` **SCell beam failure recovery MAC CE (Short/Long)** (LCID eLCID.)
+- ❌ `UL-SCH` **Enhanced beam failure recovery MAC CE (Rel-17)** (LCID eLCID.)
+- ❌ `UL-SCH` **Desired guard symbol (IAB, Rel-17)** (LCID eLCID.)
 
 ## IE-level coverage (RRC fields)
 
