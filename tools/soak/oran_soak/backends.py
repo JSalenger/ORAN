@@ -232,6 +232,8 @@ class TestModeBackend(Backend):
         self.sc, self.dir = sc, sc.get("work", {}).get("dir", "/tmp/oran-soak")
         os.makedirs(self.dir, exist_ok=True)
         self.proc, self.tail, self.last_seen, self.rate, self.nok, self.last_ok = None, None, {}, {}, {}, {}
+        self.hist = {}
+        self.window_s = sc.get("testmode", {}).get("window_s", 10)
         self.logtail = Tail(sc.get("gnb", {}).get("logfile", ""))
         self.events, self.reported, self.seen_ever = [], False, set()
         self.gone_after = sc.get("testmode", {}).get("gone_after_s", 2.5)
@@ -278,6 +280,10 @@ class TestModeBackend(Backend):
             self.last_ok[rnti] = dl_ok_now
             self.last_seen[rnti] = now_wall
             self.rate[rnti] = _rate(m.group(4))
+            hist = self.hist.setdefault(rnti, [])
+            hist.append((now_wall, self.rate[rnti]))
+            while hist and now_wall - hist[0][0] > self.window_s:
+                hist.pop(0)
             dl_ok, dl_nok, ul_ok, ul_nok = int(m.group(5)), int(m.group(6)), int(m.group(9)), int(m.group(10))
             tot = dl_ok + dl_nok + ul_ok + ul_nok
             if tot and 100.0 * (dl_nok + ul_nok) / tot > self.nok_alarm:
@@ -291,7 +297,11 @@ class TestModeBackend(Backend):
     def measure_mbps(self):
         # Only report with the full UE set up, otherwise attach/detach ramps look like throughput drops.
         self.peak = max(getattr(self, "peak", 0), len(self.rate))
-        return round(sum(self.rate.values()) / 1e6, 1) if self.rate and len(self.rate) >= self.peak else None
+        if not self.rate or len(self.rate) < self.peak:
+            return None
+        # Median per UE over the window: the gNB's own create/release cycle makes single metrics ticks dip by design.
+        med = lambda h: sorted(r for _, r in h)[len(h) // 2]
+        return round(sum(med(h) for h in self.hist.values() if h) / 1e6, 1)
 
     def poll(self):
         rc = self.proc.poll() if self.proc else None

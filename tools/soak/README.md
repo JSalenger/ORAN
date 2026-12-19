@@ -24,5 +24,11 @@ point the `gnb` command at your build. It exercises DU/MAC/scheduler/RLC/F1/E1, 
 
 First run (4-core sandbox, OCUDU `dev` d2d42df, 16 UEs, 300 s): no crash or assert. Findings: warning bursts at start-up
 (late UL/DL requests, `Payload pool is empty` BSR discards, UCI/CRC discarded because no grant was found) and
-several 5-second throughput dips from about 95 to about 35 Mbit/s. The late-slot warnings are likely CPU starvation on
+single-tick throughput dips from about 95 to about 35 Mbit/s. The late-slot warnings are likely CPU starvation on
 4 cores at real-time slot rate, so they need a rerun on a bigger machine before being called RAN bugs.
+
+Triage of that first run: the throughput dips line up exactly with the gNB's own create/release cycle (one dip per
+5 s cycle while the 16 test UEs are re-created), so they are a test-mode artefact. The backend now reports the median per
+UE over a 10 s window so they no longer raise `throughput_drop`. `Payload pool is empty` (BSR) only appeared during bursts
+of late slots: test mode injects a BSR per PUSCH CRC, and the scheduler thread stalled under CPU starvation, so the 128-entry
+pool ran dry. No scheduler bug was found; rerun on a larger machine to confirm.
