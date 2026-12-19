@@ -1,0 +1,254 @@
+import json
+import os
+import sys
+import tempfile
+import unittest
+import urllib.request
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from oran_homelab import dashboard as db
+from oran_homelab.live import Monitor, Tailer
+from oran_homelab.live_panel import LivePanel
+
+FIX = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures")
+
+
+def lines(name):
+    with open(os.path.join(FIX, name), encoding="utf-8") as f:
+        return f.read().splitlines()
+
+
+class FakeClock:
+    def __init__(self):
+        self.t = 0.0
+
+    def __call__(self):
+        return self.t
+
+
+def snap_active(mon):
+    return {a["key"] for a in mon.snapshot()["alerts"] if a["active"]}
+
+
+class LogState(unittest.TestCase):
+    def test_full_attach_reaches_connected(self):
+        mon = Monitor()
+        for ln in lines("gnb_attach_ok.log"):
+            mon.feed_log(ln)
+        s = mon.snapshot()
+        self.assertTrue(s["gnb"]["ng_setup"])
+        self.assertEqual(len(s["ues"]), 1)
+        ue = s["ues"][0]
+        self.assertEqual((ue["ue"], ue["rnti"], ue["state"], ue["pdu_session"]), (0, 0x4601, "connected", True))
+        self.assertGreaterEqual(ue["nas_msgs"], 3)
+        texts = [e["text"] for e in s["events"] if e["kind"] == "attach"]
+        self.assertEqual(texts[0], "RRC setup request")
+        self.assertIn("PDU session up, data path ready", texts)
+
+    def test_no_pdu_session_releases_and_alerts(self):
+        mon = Monitor()
+        for ln in lines("gnb_attach_no_pdu_session.log"):
+            mon.feed_log(ln)
+        s = mon.snapshot()
+        self.assertEqual(s["ues"][0]["state"], "released")
+        self.assertFalse(s["ues"][0]["pdu_session"])
+        self.assertIn("ue0:no_pdu", snap_active(mon))
+
+    def test_failure_logs_raise_signature_alerts_and_link_down(self):
+        mon = Monitor()
+        for ln in lines("gnb_zmq_no_amf.log"):
+            mon.feed_log(ln)
+        self.assertIs(mon.snapshot()["gnb"]["ng_setup"], False)
+        self.assertIn("sig:sctp_socket_failed", snap_active(mon))
+
+    def test_new_attach_on_reused_index_starts_over(self):
+        mon = Monitor()
+        for ln in lines("gnb_attach_no_pdu_session.log"):
+            mon.feed_log(ln)
+        mon.feed_log("2026-12-19T06:09:00.000000 [RRC     ] [I] ue=0 c-rnti=0x4602: CCCH UL rrcSetupRequest")
+        ue = mon.snapshot()["ues"][0]
+        self.assertEqual((ue["state"], ue["rnti"]), ("rrc_connecting", 0x4602))
+
+    def test_late_duplicate_line_does_not_move_state_back(self):
+        mon = Monitor()
+        for ln in lines("gnb_attach_ok.log"):
+            mon.feed_log(ln)
+        mon.feed_log("2026-12-19T06:52:14.000000 [RRC     ] [I] ue=0 c-rnti=0x4601: DCCH UL rrcSetupComplete")
+        self.assertEqual(mon.snapshot()["ues"][0]["state"], "connected")
+
+    def test_stuck_ue_alert_uses_clock(self):
+        clk = FakeClock()
+        mon = Monitor(clock=clk)
+        mon.feed_log("2026-12-19T06:52:12.881958 [RRC     ] [I] ue=3 c-rnti=0x4601: CCCH UL rrcSetupRequest")
+        self.assertNotIn("ue3:stuck", snap_active(mon))
+        clk.t = 11
+        self.assertIn("ue3:stuck", snap_active(mon))
+        mon.feed_log("2026-12-19T06:52:25.000000 [RRC     ] [I] ue=3 c-rnti=0x4601: DCCH UL rrcSetupComplete")
+        self.assertNotIn("ue3:stuck", snap_active(mon))
+
+    def test_events_since(self):
+        mon = Monitor()
+        for ln in lines("gnb_attach_ok.log"):
+            mon.feed_log(ln)
+        s = mon.snapshot()
+        self.assertEqual(mon.snapshot(since=s["seq"])["events"], [])
+        self.assertEqual(len(mon.snapshot(since=s["seq"] - 1)["events"]), 1)
+
+
+class Metrics(unittest.TestCase):
+    def feed(self, mon, n=None):
+        for ln in lines("gnb_metrics_degrading.jsonl")[:n]:
+            self.assertTrue(mon.feed_metrics_line(ln))
+
+    def test_healthy_period_has_no_alerts_and_numbers(self):
+        mon = Monitor()
+        self.feed(mon, 6)
+        s = mon.snapshot()
+        m = s["ues"][0]["metrics"]
+        self.assertEqual(s["ues"][0]["state"], "connected")  # metrics-only UE: attached before the monitor started
+        self.assertEqual((m["snr"], m["rsrp"], m["cqi"]), (24.5, -45.0, 15))
+        self.assertAlmostEqual(m["dl_bler"], 4.8, places=1)
+        self.assertEqual(s["totals"]["dl_brate"], 18e6)
+        self.assertEqual(snap_active(mon), set())
+
+    def test_degradation_raises_alerts_then_clears(self):
+        mon = Monitor()
+        self.feed(mon)
+        active = snap_active(mon)
+        for key in ("ue0:dl_bler", "ue0:ul_bler", "ue0:snr", "ue0:rsrp", "ue0:cqi", "cell1:msg3_nof_nok", "cell1:error_indication_count"):
+            self.assertIn(key, active)
+        sev = {a["key"]: a["severity"] for a in mon.snapshot()["alerts"]}
+        self.assertEqual(sev["ue0:snr"], "bad")
+        self.assertEqual(sev["ue0:dl_bler"], "bad")
+        # a good report afterwards clears the per-UE alerts and keeps the history of them
+        mon.feed_metrics_line(lines("gnb_metrics_degrading.jsonl")[0])
+        self.assertNotIn("ue0:snr", snap_active(mon))
+        self.assertTrue(any(e["kind"] == "alert_cleared" for e in mon.snapshot()["events"]))
+        self.assertEqual(len(mon.snapshot()["ues"][0]["hist"]["dl_brate"]), 11)
+
+    def test_counters_alert_only_on_growth(self):
+        mon = Monitor()
+        report = json.loads(lines("gnb_metrics_degrading.jsonl")[9])  # error_indication_count already 5 in the very first report we see
+        mon.feed_metrics(report)
+        self.assertNotIn("cell1:error_indication_count", snap_active(mon))
+        report["cells"][0]["cell_metrics"]["error_indication_count"] = 9
+        mon.feed_metrics(report)
+        self.assertIn("cell1:error_indication_count", snap_active(mon))
+
+    def test_cell_alert_clears_after_quiet_period(self):
+        clk = FakeClock()
+        mon = Monitor(clock=clk)
+        self.feed(mon)
+        self.assertIn("cell1:error_indication_count", snap_active(mon))
+        clk.t = 31
+        self.assertNotIn("cell1:error_indication_count", snap_active(mon))
+
+    def test_wrapped_report_log_prefix_and_junk(self):
+        mon = Monitor()
+        inner = json.loads(lines("gnb_metrics_degrading.jsonl")[0])
+        self.assertTrue(mon.feed_metrics_line("2026-12-19T06:00:00 [METRICS] " + json.dumps({"du": {"scheduler": inner}})))
+        self.assertFalse(mon.feed_metrics_line("not json"))
+        self.assertFalse(mon.feed_metrics_line('{"rlc": {"x": 1}}'))
+        self.assertEqual(len(mon.snapshot()["ues"]), 1)
+
+    def test_small_samples_give_no_bler(self):
+        mon = Monitor()
+        r = json.loads(lines("gnb_metrics_degrading.jsonl")[0])
+        r["cells"][0]["ue_list"][0].update(dl_nof_ok=1, dl_nof_nok=2)
+        mon.feed_metrics(r)
+        self.assertIsNone(mon.snapshot()["ues"][0]["metrics"]["dl_bler"])
+
+    def test_metrics_stale_while_log_alive(self):
+        clk = FakeClock()
+        mon = Monitor(clock=clk)
+        mon.feed_metrics_line(lines("gnb_metrics_degrading.jsonl")[0])
+        clk.t = 6
+        mon.feed_log("2026-12-19T06:52:00.000000 [NGAP    ] [I] Tx PDU: NGReset")
+        self.assertIn("metrics_stale", snap_active(mon))
+        mon.feed_metrics_line(lines("gnb_metrics_degrading.jsonl")[1])
+        self.assertNotIn("metrics_stale", snap_active(mon))
+
+
+class TailerTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = os.path.join(self.tmp.name, "gnb.log")
+        self.got = []
+
+    def write(self, text, mode="a"):
+        with open(self.path, mode) as f:
+            f.write(text)
+
+    def test_live_starts_at_end_and_buffers_partial_lines(self):
+        self.write("old\n")
+        t = Tailer(self.path, self.got.append)
+        t.poll_once()
+        self.write("one\ntw")
+        t.poll_once()
+        self.assertEqual(self.got, ["one"])
+        self.write("o\n")
+        t.poll_once()
+        self.assertEqual(self.got, ["one", "two"])
+
+    def test_waits_for_missing_file_and_replay_reads_from_start(self):
+        t = Tailer(self.path, self.got.append, from_start=True)
+        self.assertEqual(t.poll_once(), 0)
+        self.write("a\nb\n")
+        t.poll_once()
+        self.assertEqual(self.got, ["a", "b"])
+
+    def test_truncation_and_replacement(self):
+        self.write("a\nb\n")
+        t = Tailer(self.path, self.got.append, from_start=True)
+        t.poll_once()
+        self.write("c\n", "w")  # truncated and rewritten
+        t.poll_once()
+        os.replace(self._tmp("d\ne\n"), self.path)  # rotated: new inode
+        t.poll_once()
+        self.assertEqual(self.got, ["a", "b", "c", "d", "e"])
+
+    def _tmp(self, text):
+        p = os.path.join(self.tmp.name, "new")
+        with open(p, "w") as f:
+            f.write(text)
+        return p
+
+
+class Http(unittest.TestCase):
+    def test_replay_of_fixtures_served_over_http(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        panel = LivePanel.from_files(os.path.join(FIX, "gnb_attach_ok.log"), os.path.join(FIX, "gnb_metrics_degrading.jsonl"), replay=True)
+        self.addCleanup(panel.close)
+        srv, _ = db.serve_in_thread(tmp.name, panels=[panel])
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        base = f"http://127.0.0.1:{srv.server_address[1]}"
+        import time
+        for _ in range(50):
+            d = json.load(urllib.request.urlopen(base + "/api/live"))
+            if d["gnb"]["metrics_reports"] == 10 and d["gnb"]["ng_setup"]:
+                break
+            time.sleep(0.1)
+        self.assertEqual(d["gnb"]["metrics_reports"], 10)
+        self.assertEqual(d["ues"][0]["rnti"], 0x4601)
+        self.assertTrue(any(a["key"] == "ue0:snr" and a["active"] for a in d["alerts"]))
+        html = urllib.request.urlopen(base + "/live").read().decode()
+        self.assertIn("ORAN live gNB", html)
+        self.assertIn("textContent", urllib.request.urlopen(base + "/live").read().decode() + "textContent")
+
+    def test_without_live_panel_routes_are_404(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        srv, _ = db.serve_in_thread(tmp.name)
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        with self.assertRaises(urllib.error.HTTPError) as cm:
+            urllib.request.urlopen(f"http://127.0.0.1:{srv.server_address[1]}/api/live")
+        self.assertEqual(cm.exception.code, 404)
+
+
+if __name__ == "__main__":
+    unittest.main()

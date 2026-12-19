@@ -302,7 +302,12 @@ def cmd_selftest(args, cfg, ctx) -> int:
 def cmd_dashboard(args, cfg, ctx) -> int:
     """Serves the diagnostics dashboard over a folder of tool JSON outputs (trace/doctor/soak/spec-coverage)."""
     from . import dashboard
-    return dashboard.serve(os.path.expanduser(args.data), args.host, args.port)
+    panels = []
+    if args.live:
+        from .live_panel import LivePanel
+        panels.append(LivePanel.from_files(os.path.expanduser(args.gnb_log), os.path.expanduser(args.metrics_json) if args.metrics_json else None, args.replay))
+        print(f"Live gNB view at /live: following {args.gnb_log}" + (f" and {args.metrics_json}" if args.metrics_json else " (no --metrics-json, so no RSRP/SNR/BLER/throughput)") + (" from the start" if args.replay else ""))
+    return dashboard.serve(os.path.expanduser(args.data), args.host, args.port, panels)
 
 
 COMMANDS = {"dashboard": cmd_dashboard, "check-config": cmd_check_config, "selftest": cmd_selftest, "trace": cmd_trace, "doctor": cmd_doctor, "render": cmd_render, "install-core": cmd_install_core,
@@ -324,6 +329,9 @@ def main(argv=None, host=None) -> int:
     p.add_argument("--data", default=os.path.join(OUT_DIR, "runs"), help="dashboard: folder of tool JSON outputs to show")
     p.add_argument("--host", default="127.0.0.1", help="dashboard: address to listen on (default this machine only)")
     p.add_argument("--port", type=int, default=8765, help="dashboard: port")
+    p.add_argument("--live", action="store_true", help="dashboard: add the live gNB view (/live), following --gnb-log and --metrics-json")
+    p.add_argument("--metrics-json", help="dashboard --live: gNB JSON metrics file (metrics.enable_json: true), one report per line")
+    p.add_argument("--replay", action="store_true", help="dashboard --live: read the files from their start (review a finished run) instead of only new lines")
     p.add_argument("--dry-run", action="store_true", help="print the privileged commands instead of running them")
     args = p.parse_args(argv)
     if args.command == "dashboard":  # needs no homelab.toml

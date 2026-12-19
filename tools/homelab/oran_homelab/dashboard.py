@@ -187,7 +187,7 @@ def trend(store: Store, kind: str) -> list[dict]:
 _RUN_ID = re.compile(r"^[\w.\- /]+\.json$")
 
 
-def make_handler(store: Store):
+def make_handler(store: Store, panels=()):
     class Handler(BaseHTTPRequestHandler):
         server_version = "oran-dashboard"
 
@@ -225,6 +225,10 @@ def make_handler(store: Store):
                 return self._json({"a": q["a"], "b": q["b"], **diff(ga[0], ga[1], gb[1])})
             if url.path == "/api/trend":
                 return self._json({"points": trend(store, q.get("kind", ""))})
+            for panel in panels:  # extra pages (e.g. the live gNB view) plug in here
+                got = panel.handle(url.path, q)
+                if got:
+                    return self._send(*got)
             self._json({"error": "not found"}, 404)
 
         def log_message(self, fmt, *args):  # quiet by default
@@ -233,15 +237,15 @@ def make_handler(store: Store):
     return Handler
 
 
-def make_server(root: str, host: str = "127.0.0.1", port: int = 8765) -> ThreadingHTTPServer:
-    return ThreadingHTTPServer((host, port), make_handler(Store(root)))
+def make_server(root: str, host: str = "127.0.0.1", port: int = 8765, panels=()) -> ThreadingHTTPServer:
+    return ThreadingHTTPServer((host, port), make_handler(Store(root), panels))
 
 
-def serve(root: str, host: str, port: int) -> int:
+def serve(root: str, host: str, port: int, panels=()) -> int:
     if not os.path.isdir(root):
         print(f"{root} is not a folder. Put tool JSON outputs there (trace --json, doctor --json, spec_coverage scan --json, oran-soak --json).", file=sys.stderr)
         return 2
-    srv = make_server(root, host, port)
+    srv = make_server(root, host, port, panels)
     shown = f"http://{host}:{srv.server_address[1]}/"
     n = len(Store(root).scan())
     print(f"Dashboard on {shown} reading {n} run(s) from {os.path.abspath(root)} (Ctrl-C to stop).")
@@ -256,8 +260,8 @@ def serve(root: str, host: str, port: int) -> int:
     return 0
 
 
-def serve_in_thread(root: str) -> tuple[ThreadingHTTPServer, threading.Thread]:
-    srv = make_server(root, port=0)
+def serve_in_thread(root: str, panels=()) -> tuple[ThreadingHTTPServer, threading.Thread]:
+    srv = make_server(root, port=0, panels=panels)
     t = threading.Thread(target=srv.serve_forever, daemon=True)
     t.start()
     return srv, t
