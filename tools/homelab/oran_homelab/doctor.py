@@ -70,6 +70,27 @@ def check_cpu(h) -> list[Result]:
                    "sudo cpupower frequency-set -g performance   (or: echo performance | sudo tee /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor)")]
 
 
+def check_clock_sync(h) -> list[Result]:
+    """SIB9 time of day (TS 38.331) is taken from the host clock, so it has to be disciplined."""
+    tdc = h.run(["timedatectl", "show", "-p", "NTPSynchronized", "--value"])
+    if tdc.rc == 0 and tdc.out.strip() in ("yes", "no"):
+        if tdc.out.strip() == "yes":
+            return [Result(PASS, "Clock sync", "host clock is synchronised (timedatectl).")]
+        synced = False
+    else:
+        chrony = h.run(["chronyc", "tracking"])
+        if chrony.rc != 0:
+            return [Result(INFO, "Clock sync", "could not tell whether the host clock is synchronised "
+                           "(no timedatectl/chronyc).")]
+        synced = "Leap status     : Normal" in chrony.out
+        if synced:
+            return [Result(PASS, "Clock sync", "host clock is synchronised (chrony).")]
+    return [Result(WARN, "Clock sync", "host clock is not synchronised; phones that use SIB9 time of day will "
+                   "set a wrong clock.",
+                   "sudo timedatectl set-ntp true   (or install chrony), then wait for synchronisation. "
+                   "A GPSDO-disciplined clock also works.")]
+
+
 def check_config(cfg: Config) -> list[Result]:
     errs = validate(cfg)
     if errs:
@@ -251,7 +272,8 @@ def check_nat(h, cfg: Config) -> list[Result]:
 
 def run_all(h, cfg: Config) -> list[Result]:
     out: list[Result] = []
-    for part in (check_uhd(h), check_usb(h), check_udev(h), check_clock(h, cfg), check_cpu(h), check_config(cfg),
+    for part in (check_uhd(h), check_usb(h), check_udev(h), check_clock(h, cfg), check_cpu(h), check_clock_sync(h),
+                 check_config(cfg),
                  check_gnb_config(h, cfg), check_regulatory(cfg), check_core(h, cfg), check_nat(h, cfg)):
         out += part
     return out
