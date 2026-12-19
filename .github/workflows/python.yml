@@ -18,6 +18,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Optional deps (soak ZMQ broker tests are skipped without them)
+        run: pip install numpy pyzmq
       - name: Unit tests for every tool
         run: |
           status=0

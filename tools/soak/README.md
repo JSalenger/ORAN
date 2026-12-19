@@ -11,7 +11,21 @@ Backends: `mock` (simulated flaky RAN, used by tests) and `process` (spawns the 
 process per simulated UE, success is a regex on the UE log, detach is a signal). The same seed gives the same churn schedule.
 
 Status: the `process` backend is untested against a real OCUDU/Open5GS/srsUE stack so far. srsUE's ZMQ link is
-point-to-point, so more than one UE needs a ZMQ broker between the gNB and the UEs (GNU Radio flowgraph).
+point-to-point, so more than one UE needs a broker between the gNB and the UEs: see the next section.
+
+## Multi-UE over ZMQ without GNU Radio (`oran_soak/zmq_broker.py`)
+A small Python broker (needs `pip install numpy pyzmq`) copies the gNB downlink to every active UE and sums the UE uplinks
+into the gNB, with an optional per-UE path loss (`--pathloss-db 0,3,10`, or `--dl-pathloss-db` / `--ul-pathloss-db`).
+A UE counts as active while it keeps pulling downlink, so UEs can start, stop and restart without restarting the broker; an
+inactive UE adds nothing to the uplink. If a UE's tx stops answering for `ul_wait_s` its uplink block is replaced by silence.
+
+    python oran_soak/zmq_broker.py --ues 4 --pathloss-db 0,3,6,10 --sample-rate 23.04e6 --stats-every 10
+
+gNB: `tx_port=tcp://*:2000, rx_port=tcp://localhost:2001`. UE i: `rx_port=tcp://localhost:2100+i`, `tx_port=tcp://*:2200+i`
+(all bases are flags). In a soak scenario add a `[broker]` table (`ues`, `pathloss_db`, `sample_rate`, `ue_rx_base`, `ue_tx_base`, ...);
+the `process` backend then starts the broker first and fills `{ue_rx_port}` / `{ue_tx_port}` in the UE command and `conf_template`.
+Tested against fake ZMQ peers only. Not yet run against a real gNB + srsUE pair (no srsUE in the sandbox), so the start-up
+handshake and whether the UL block size matches the gNB (`--block-samples`, default 1 ms from `--sample-rate`) are unverified.
 
 Tests: `python -m unittest discover -s tools/soak/tests`
 

@@ -1,9 +1,15 @@
 # Real run: OCUDU gNB + Open5GS + one srsUE process per simulated UE, all over ZMQ.
-# NOTE: srsUE ZMQ is point-to-point; N UEs need a ZMQ broker (GNU Radio flowgraph) between gNB and UEs. Set
-# `broker` stack entry below to your broker command. Paths are examples; edit for your machine.
+# NOTE: srsUE ZMQ is point-to-point; N UEs need a broker between gNB and UEs: the [broker] table below starts
+# oran_soak/zmq_broker.py. Give gnb-zmq.yml tx_port=tcp://*:2000 rx_port=tcp://localhost:2001 and the UE template
+# rx_port=tcp://localhost:{ue_rx_port} tx_port=tcp://*:{ue_tx_port}. Paths are examples; edit for your machine.
 backend = "process"
 [work]
 dir = "/tmp/oran-soak"
+
+[broker]
+ues = 8                 # at least the --ues you run
+pathloss_db = 0         # or a list, one per UE
+sample_rate = 23.04e6   # must match the gNB; sets the 1 ms block size
 
 [[stack]]
 name = "gnb"
