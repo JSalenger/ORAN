@@ -1,8 +1,0 @@
-backend = "mock"
-[mock]
-seed = 3
-attach_fail_rate = 0.08
-throughput_drop_above_ues = 5
-[churn]
-min_up_s = 15
-max_up_s = 60
