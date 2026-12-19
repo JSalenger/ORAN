@@ -1,5 +1,6 @@
 """homelab.toml loading, defaults and validation."""
 
+import ipaddress
 import re
 import tomllib
 from dataclasses import dataclass, field
@@ -93,6 +94,11 @@ def validate(cfg: Config) -> list[str]:
         errs.append(f"bandwidth_mhz must be one of {SUPPORTED_BW_MHZ}.")
     if cfg.clock not in ("internal", "external", "gpsdo"):
         errs.append("radio.clock must be internal, external or gpsdo.")
+    try:
+        ipaddress.ip_network(cfg.ue_subnet, strict=True)
+    except ValueError:
+        errs.append(f"core.ue_subnet '{cfg.ue_subnet}' must be a network such as 10.45.0.0/16.")
+
     if cfg.device not in DEVICES:
         errs.append(f"radio.device '{cfg.device}' must be one of {', '.join(DEVICES)}.")
     if cfg.device == "soapy" and not cfg.soapy_driver:

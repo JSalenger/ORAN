@@ -338,6 +338,80 @@ class ProgramSim(unittest.TestCase):
         self.assertEqual(self.run_cmd(FakeHost(), ["--sim-index", "5"]), 1)
 
 
+class ExternalClock(unittest.TestCase):
+    PROBE = lambda self, src: ("uhd_usrp_probe", "--args", f"type=b200,clock_source={src},time_source={src}")
+
+    def cfg(self, clock):
+        c = good_cfg()
+        c.clock = clock
+        return c
+
+    def test_internal_is_skipped(self):
+        self.assertEqual(d.check_clock(FakeHost(tools=("uhd_usrp_probe",)), self.cfg("internal")), [])
+
+    def test_missing_probe_is_skipped(self):
+        self.assertEqual(d.check_clock(FakeHost(), self.cfg("external")), [])
+
+    def test_external_locks(self):
+        h = FakeHost(cmds={self.PROBE("external"): Proc(0, "Device: B-Series Device\n")}, tools=("uhd_usrp_probe",))
+        self.assertEqual(d.check_clock(h, self.cfg("external"))[0].status, d.PASS)
+
+    def test_external_lock_failure(self):
+        out = "RuntimeError: Reference Clock PLL failed to lock to external reference.\n"
+        h = FakeHost(cmds={self.PROBE("external"): Proc(1, out)}, tools=("uhd_usrp_probe",))
+        r = d.check_clock(h, self.cfg("external"))[0]
+        self.assertEqual(r.status, d.FAIL)
+        self.assertIn("REF IN", r.fix)
+
+    def test_gpsdo_absent(self):
+        h = FakeHost(cmds={self.PROBE("gpsdo"): Proc(0, "Sensors: ref_locked\n")}, tools=("uhd_usrp_probe",))
+        self.assertEqual(d.check_clock(h, self.cfg("gpsdo"))[0].name, "GPSDO")
+
+    def test_gpsdo_present(self):
+        h = FakeHost(cmds={self.PROBE("gpsdo"): Proc(0, "Sensors: gps_locked, ref_locked\n")}, tools=("uhd_usrp_probe",))
+        self.assertEqual(d.check_clock(h, self.cfg("gpsdo"))[0].status, d.PASS)
+
+    def test_gnb_config_gets_clock_and_sync(self):
+        y = render_gnb(self.cfg("gpsdo"))
+        self.assertIn("clock: gpsdo", y)
+        self.assertIn("sync: gpsdo", y)
+
+
+class PersistNat(unittest.TestCase):
+    def test_unit_contents(self):
+        from oran_homelab.cli import nat_unit
+        u = nat_unit("10.45.0.0/16")
+        self.assertIn("ip_forward=1", u)
+        self.assertIn("-s 10.45.0.0/16 ! -o ogstun -j MASQUERADE", u)
+        self.assertIn("WantedBy=multi-user.target", u)
+        self.assertEqual(u.count("ExecStop=-"), 3)
+        self.assertNotIn("  ", u.split("[Service]")[1])
+
+    def test_persist_dry_run(self):
+        self.assertEqual(main(["persist-nat", "-c", EXAMPLE, "--dry-run"], host=FakeHost()), 0)
+        self.assertEqual(main(["unpersist-nat", "-c", EXAMPLE, "--dry-run"], host=FakeHost()), 0)
+
+    def test_persist_runs_the_systemd_steps(self):
+        from unittest import mock
+        with mock.patch("subprocess.run") as sp:
+            sp.return_value.returncode = 0
+            self.assertEqual(main(["persist-nat", "-c", EXAMPLE], host=FakeHost()), 0)
+        cmds = [c.args[0][-3:] if c.args[0][0] != "tee" else c.args[0] for c in sp.call_args_list]
+        flat = [" ".join(c.args[0]) for c in sp.call_args_list]
+        self.assertTrue(any("tee /etc/systemd/system/oran-homelab-nat.service" in f for f in flat))
+        self.assertTrue(any("enable --now oran-homelab-nat.service" in f for f in flat))
+        self.assertIn("oran-homelab-nat", sp.call_args_list[0].kwargs["input"] + "oran-homelab-nat")
+
+    def test_doctor_reports_boot_state(self):
+        h = FakeHost(cmds={("systemctl", "is-enabled", "oran-homelab-nat"): Proc(0, "enabled\n")})
+        self.assertTrue(any(r.name == "NAT at boot" and r.status == d.PASS for r in d.check_nat(h, good_cfg())))
+        self.assertTrue(any(r.name == "NAT at boot" and r.status == d.INFO for r in d.check_nat(FakeHost(), good_cfg())))
+
+    def test_bad_subnet_is_rejected(self):
+        cfg = good_cfg()
+        cfg.ue_subnet = "10.45.0.0/16; rm -rf /"
+        self.assertTrue(any("ue_subnet" in e for e in validate(cfg)))
+
 FIND_LIME = """######################################################
 ##     Soapy SDR -- the SDR abstraction library     ##
 ######################################################
