@@ -92,7 +92,7 @@ class ProcessBackend(Backend):
                "--ue-rx-base", str(self._rx_base), "--ue-tx-base", str(self._tx_base)]
         pl = b.get("pathloss_db", 0)
         cmd += ["--pathloss-db", ",".join(str(x) for x in pl) if isinstance(pl, list) else str(pl)]
-        for key, flag in (("gnb_tx", "--gnb-tx"), ("gnb_rx", "--gnb-rx"), ("sample_rate", "--sample-rate"), ("block_samples", "--block-samples")):
+        for key, flag in (("gnb_tx", "--gnb-tx"), ("gnb_rx", "--gnb-rx"), ("sample_rate", "--sample-rate"), ("block_samples", "--block-samples"), ("stats_every", "--stats-every")):
             if key in b:
                 cmd += [flag, str(b[key])]
         if b.get("realtime"):

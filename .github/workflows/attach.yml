@@ -156,6 +156,7 @@ jobs:
           set +e +o pipefail
           show() { echo "::group::$1"; shift; "$@" 2>&1 | cut -c1-240; echo; echo "::endgroup::"; }
           show "broker.log (tail)" tail -40 soak/broker.log
+          show "gnb.log (PRACH / random access / UE creation, head)" sh -c 'grep -iE "prach|rach|msg3|rar|ue_create|rnti" soak/gnb.log | cut -c1-200 | head -40'
           show "gnb.log (warnings and errors)" sh -c 'grep -E "\[(W|E)\]" soak/gnb.log | cut -d" " -f2- | cut -c1-160 | sort | uniq -c | sort -rn | head -40'
           for f in soak/ue*.log; do case "$f" in *.srs.log) continue;; esac; show "$f" grep -v "real-time priority" "$f"; done
           show "ue srs logs (NAS, RRC, warnings, errors)" sh -c 'for f in soak/ue*.srs.log; do echo "== $f"; grep -E "NAS5G|RRC-NR|\[(W|E)\]" "$f" | head -40; done'

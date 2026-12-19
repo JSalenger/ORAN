@@ -40,11 +40,13 @@ class UEPort:
     ul_pathloss_db: float = 0.0
     # runtime state
     last_req: float = 0.0
-    dl_q: "queue.Queue[bytes]" = field(default_factory=lambda: queue.Queue(maxsize=8))
+    dl_q: "queue.Queue[tuple[int, bytes]]" = field(default_factory=lambda: queue.Queue(maxsize=8))
     ul_q: "queue.Queue[np.ndarray]" = field(default_factory=lambda: queue.Queue(maxsize=8))
     ul_left: np.ndarray = field(default_factory=lambda: np.zeros(0, np.complex64))
     rx_endpoint: str = ""
     was_active: bool = False
+    d0: int | None = None  # gNB sample position of the UE's first downlink sample: UE time t is gNB time d0 + t, both ways
+    reset_tx: bool = False  # set when the UE (re)joins: drop its old uplink stream
 
 
 def _scale(buf: bytes, db: float) -> bytes:
@@ -67,6 +69,8 @@ class Broker:
         self.threads: list[threading.Thread] = []
         self.gnb_rx_endpoint = ""
         self.dl_block_samples = 0
+        self.dl_total = 0  # samples of gNB downlink pulled so far
+        self.ul_total = 0  # samples of uplink served to the gNB so far
         self.stats = {"dl_blocks": 0, "ul_blocks": 0, "dl_dropped": 0, "ul_missing": 0, "ul_dropped": 0, "timeouts": 0}
 
     # -- plumbing ---------------------------------------------------------------------------------------------------
@@ -137,13 +141,14 @@ class Broker:
                 req = self._req(self.gnb_tx)  # a REQ socket that missed its reply is stuck; start over
                 continue
             self.dl_block_samples = len(buf) // SAMPLE_BYTES
+            start, self.dl_total = self.dl_total, self.dl_total + self.dl_block_samples
             self.stats["dl_blocks"] += 1
             now = time.monotonic()
             for ue in self.ues:
                 if not self._active(ue, now):
                     continue
                 try:
-                    ue.dl_q.put(_scale(buf, ue.dl_pathloss_db), timeout=self.idle_s)  # backpressure keeps UEs in lockstep
+                    ue.dl_q.put((start, _scale(buf, ue.dl_pathloss_db)), timeout=self.idle_s)  # backpressure keeps UEs in lockstep
                 except queue.Full:
                     self.stats["dl_dropped"] += 1
         req.close()
@@ -157,12 +162,16 @@ class Broker:
             if not self._active(ue):  # (re)joining: start from fresh samples, not a backlog
                 while not ue.dl_q.empty():
                     ue.dl_q.get_nowait()
+                ue.d0 = None
+                ue.reset_tx = True
             ue.last_req = time.monotonic()
             self._track(i, ue)
             try:
-                buf = ue.dl_q.get(timeout=self.idle_s)
+                start, buf = ue.dl_q.get(timeout=self.idle_s)
             except queue.Empty:  # nothing to send: reply with silence so the UE's clock keeps running
-                buf = bytes((self.dl_block_samples or self.block_samples or 1920) * SAMPLE_BYTES)
+                start, buf = self.dl_total, bytes((self.dl_block_samples or self.block_samples or 1920) * SAMPLE_BYTES)
+            if ue.d0 is None:
+                ue.d0 = start
             sock.send(buf)
 
     # -- uplink: every active UE -> summed -> gNB -------------------------------------------------------------------
@@ -174,6 +183,14 @@ class Broker:
                 self._track(i, ue)
                 time.sleep(0.02)
                 continue
+            if ue.reset_tx:  # the UE (re)joined: start a fresh uplink stream
+                ue.reset_tx = False
+                if req:
+                    req.close()
+                req = None
+                while not ue.ul_q.empty():
+                    ue.ul_q.get_nowait()
+                ue.ul_left = ue.ul_left[:0]
             if req is None:
                 req = self._req(ue.tx_connect)
             req.send(b"\0")
@@ -219,11 +236,20 @@ class Broker:
                 if not self._active(ue, now):
                     ue.ul_left = ue.ul_left[:0]
                     continue
-                blk = self._take(ue, n)
+                if ue.d0 is None:
+                    continue
+                # UE time 0 is gNB time d0, so the UE's first uplink sample goes to gNB uplink position d0. Without this the
+                # uplink would be shifted by however many blocks the UE joined late, and a shift of even 1 ms puts the PRACH
+                # preamble outside the gNB's detection window.
+                pre = min(max(ue.d0 - self.ul_total, 0), n)
+                if pre == n:
+                    continue
+                blk = self._take(ue, n - pre)
                 if blk is None:
                     self.stats["ul_missing"] += 1
                 else:
-                    acc += blk
+                    acc[pre:] += blk
+            self.ul_total += n
             self.stats["ul_blocks"] += 1
             self._gnb_rx.send(acc.tobytes())
 
