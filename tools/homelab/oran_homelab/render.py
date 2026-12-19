@@ -4,6 +4,7 @@ import re
 
 from .bands import BANDS, SRATE_MHZ
 from .config import Config
+from .devices import DEVICES
 
 AMF_NGAP_ADDR = "127.0.0.5"  # stock Open5GS AMF NGAP address, reachable on loopback
 
@@ -23,6 +24,14 @@ def render_gnb(cfg: Config, zmq: bool = False) -> str:
             "  device_driver: zmq",
             f"  device_args: tx_port=tcp://127.0.0.1:2000,rx_port=tcp://127.0.0.1:2001,base_srate={SRATE_MHZ[cfg.bandwidth_mhz]}e6",
         ]
+    elif DEVICES[cfg.device].driver == "soapy":
+        driver = cfg.soapy_driver or DEVICES[cfg.device].soapy_driver
+        args = f"driver={driver}" + (f",{cfg.soapy_args}" if cfg.soapy_args else "")
+        ru = [
+            "  # EXPERIMENTAL: SoapySDR radio, only tested with a mock device.",
+            "  device_driver: soapy",
+            f"  device_args: {args}",
+        ]
     else:
         ru = [
             "  device_driver: uhd",
@@ -30,10 +39,10 @@ def render_gnb(cfg: Config, zmq: bool = False) -> str:
         ]
     if cfg.clock != "internal" and not zmq:
         ru += [f"  clock: {cfg.clock}", f"  sync: {cfg.clock}"]
-    if not zmq:  # the ZMQ radio only supports its default over-the-wire format
+    ru.append(f"  srate: {SRATE_MHZ[cfg.bandwidth_mhz]}")
+    if not zmq and DEVICES[cfg.device].driver == "uhd":  # the ZMQ radio only supports its default over-the-wire format
         ru.append("  otw_format: sc12")
     ru += [
-        f"  srate: {SRATE_MHZ[cfg.bandwidth_mhz]}",
         f"  tx_gain: {0 if zmq else cfg.tx_gain:g}",  # the ZMQ virtual radio only accepts gains <= 0 dB
         f"  rx_gain: {0 if zmq else cfg.rx_gain:g}",
     ]
@@ -80,7 +89,7 @@ cell_cfg:
 """
     if cfg.clock == "internal" and not zmq:
         out += """
-# The B210's internal clock is a TCXO and may introduce carrier frequency offset: compensate for it.
+# The internal clock of the SDR is a TCXO and may introduce carrier frequency offset: compensate for it.
 expert_phy:
   pusch_channel_estimator_td_strategy: average
   pusch_channel_estimator_cfo_compensation: true
