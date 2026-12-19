@@ -34,7 +34,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Validate compose file
         run: |
-          mkdir -p /tmp/ocudu/docker/open5gs && touch /tmp/gnb.yml
+          mkdir -p /tmp/ocudu/docker/open5gs && touch /tmp/ocudu/docker/open5gs/open5gs.env /tmp/gnb.yml
           OCUDU_DIR=/tmp/ocudu GNB_CONFIG=/tmp/gnb.yml \
             docker compose -f docker/compose.yml --profile b210 --profile zmq --profile tools config -q
 
