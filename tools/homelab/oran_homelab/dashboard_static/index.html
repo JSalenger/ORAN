@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ORAN diagnostics</title>
+<style>
+:root{--bg:#fff;--fg:#1d2433;--mut:#5b6577;--line:#d9dee7;--card:#f6f8fb;--ok:#1a7f4b;--warn:#a15c00;--bad:#b42318;--info:#2557b8;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#12161d;--fg:#e6e9ef;--mut:#9aa4b5;--line:#2b3340;--card:#1a202a;--ok:#4cc38a;--warn:#e5a54b;--bad:#f2766b;--info:#7aa7ff}}
+*{box-sizing:border-box}body{margin:0;font:15px/1.45 system-ui,sans-serif;background:var(--bg);color:var(--fg)}
+header{padding:12px 20px;border-bottom:1px solid var(--line);display:flex;gap:16px;align-items:baseline;flex-wrap:wrap}
+header h1{font-size:18px;margin:0}header small{color:var(--mut)}
+main{display:grid;grid-template-columns:300px 1fr;gap:20px;padding:20px;max-width:1300px;margin:auto}
+@media(max-width:800px){main{grid-template-columns:1fr}}
+h2{font-size:16px;margin:0 0 8px}h3{font-size:14px;margin:18px 0 6px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px;margin-bottom:14px}
+button,select{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:4px 8px}
+button{cursor:pointer}
+.run{display:block;width:100%;text-align:left;margin:0 0 6px}.run[aria-pressed=true]{border-color:var(--info);outline:1px solid var(--info)}
+.run small{display:block;color:var(--mut)}
+table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:4px 8px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--mut);font-weight:600}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+.tag{display:inline-block;padding:0 7px;border-radius:10px;border:1px solid currentColor;font-size:12px;white-space:nowrap}
+.PASS,.implemented,.good{color:var(--ok)}.WARN,.packed_unused,.test_only{color:var(--warn)}.FAIL,.missing,.badc{color:var(--bad)}.INFO,.out_of_scope{color:var(--mut)}
+code,pre{font:12.5px ui-monospace,monospace}pre{margin:2px 0;white-space:pre-wrap;word-break:break-all;color:var(--mut)}
+.bar{display:inline-block;height:10px;background:var(--ok);border-radius:2px;vertical-align:middle}.barbg{display:inline-block;width:140px;height:10px;background:var(--line);border-radius:2px;vertical-align:middle}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.mut{color:var(--mut)}
+svg text{fill:var(--mut);font-size:11px}
+</style>
+</head>
+<body>
+<header><h1>ORAN diagnostics</h1><small id="root"></small><small>Reads local JSON only. Nothing leaves this machine.</small></header>
+<main>
+<aside>
+  <div class="card"><h2>Runs</h2><div id="runs"></div></div>
+  <div class="card"><h2>Compare two runs</h2>
+    <div class="row"><select id="ca" aria-label="Older run"></select> to <select id="cb" aria-label="Newer run"></select></div>
+    <p class="row"><button id="cgo">Compare</button></p><p class="mut" id="cmsg"></p></div>
+</aside>
+<section id="view" aria-live="polite"></section>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+// All text goes through textContent: log lines in these files are untrusted.
+function el(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) { if (k === "class") e.className = v; else if (k === "on") for (const [ev, f] of Object.entries(v)) e.addEventListener(ev, f); else e.setAttribute(k, v); }
+  for (const k of kids.flat()) if (k != null) e.append(k.nodeType ? k : document.createTextNode(String(k)));
+  return e;
+}
+const tag = s => el("span", {class: "tag " + s}, s);
+const KIND = {spec_coverage: "Spec coverage", failure_register: "Failure register", doctor: "Doctor"};
+let RUNS = [], current = null;
+
+async function api(path) { const r = await fetch(path); const j = await r.json(); if (!r.ok) throw new Error(j.error || r.statusText); return j; }
+function table(heads, rows) {
+  return el("table", {}, el("thead", {}, el("tr", {}, heads.map(h => el("th", {class: h.n ? "n" : ""}, h.t)))),
+    el("tbody", {}, rows.length ? rows : el("tr", {}, el("td", {colspan: heads.length, class: "mut"}, "Nothing to show."))));
+}
+function pctBar(p) { return el("span", {}, el("span", {class: "barbg"}, el("span", {class: "bar", style: `width:${Math.max(0, Math.min(100, p || 0)) * 1.4}px`})), " ", p == null ? "-" : p + "%"); }
+function when(t) { const d = new Date(t); return isNaN(d) ? t : d.toLocaleString(); }
+
+function trendChart(points, key, title, fmt) {
+  const pts = points.filter(p => typeof p[key] === "number");
+  if (pts.length < 2) return el("p", {class: "mut"}, `${title}: needs two or more runs to draw a trend.`);
+  const W = 520, H = 120, P = 28, vals = pts.map(p => p[key]), lo = Math.min(...vals, 0), hi = Math.max(...vals, 1);
+  const x = i => P + i * (W - 2 * P) / (pts.length - 1), y = v => H - P - (v - lo) / (hi - lo || 1) * (H - 2 * P);
+  const ns = "http://www.w3.org/2000/svg", s = document.createElementNS(ns, "svg");
+  s.setAttribute("viewBox", `0 0 ${W} ${H}`); s.setAttribute("width", "100%"); s.setAttribute("role", "img"); s.setAttribute("aria-label", title);
+  const mk = (n, a, t) => { const e = document.createElementNS(ns, n); for (const k in a) e.setAttribute(k, a[k]); if (t != null) e.textContent = t; s.append(e); return e; };
+  mk("line", {x1: P, x2: W - P, y1: H - P, y2: H - P, stroke: "currentColor", opacity: .25});
+  mk("polyline", {points: pts.map((p, i) => `${x(i)},${y(p[key])}`).join(" "), fill: "none", stroke: "var(--info)", "stroke-width": 2});
+  pts.forEach((p, i) => { const c = mk("circle", {cx: x(i), cy: y(p[key]), r: 3.5, fill: "var(--info)"}); c.append(Object.assign(document.createElementNS(ns, "title"), {textContent: `${when(p.time)}: ${fmt(p[key])}`})); });
+  mk("text", {x: 2, y: 12}, fmt(hi)); mk("text", {x: 2, y: H - P}, fmt(lo));
+  mk("text", {x: P, y: H - 8}, when(pts[0].time)); mk("text", {x: W - P, y: H - 8, "text-anchor": "end"}, when(pts[pts.length - 1].time));
+  return el("div", {}, el("h3", {}, title), s);
+}
+
+async function renderRuns() {
+  const d = await api("/api/runs"); RUNS = d.runs; $("root").textContent = d.root;
+  const box = $("runs"); box.replaceChildren();
+  if (!RUNS.length) box.append(el("p", {class: "mut"}, "No recognised JSON files yet. Write one with `trace --json`, `doctor --json`, `spec_coverage scan --json` or `oran-soak --json` into this folder, then reload."));
+  for (const k of Object.keys(KIND)) {
+    const rs = RUNS.filter(r => r.kind === k).reverse(); if (!rs.length) continue;
+    box.append(el("h3", {}, KIND[k]));
+    for (const r of rs) box.append(el("button", {class: "run", "aria-pressed": String(current === r.id), on: {click: () => show(r.id)}}, r.id, el("small", {}, when(r.time) + (r.label ? " · " + r.label : "") + " · " + headlineText(r))));
+  }
+  for (const id of ["ca", "cb"]) {
+    const sel = $(id); sel.replaceChildren(...RUNS.map(r => el("option", {value: r.id}, `${r.id} (${KIND[r.kind]})`)));
+  }
+  if (RUNS.length >= 2) { $("ca").selectedIndex = RUNS.length - 2; $("cb").selectedIndex = RUNS.length - 1; }
+  if (!current) overview();
+}
+function headlineText(r) {
+  const h = r.headline;
+  if (r.kind === "spec_coverage") return `${h.message_implemented_pct ?? "-"}% messages implemented`;
+  if (r.kind === "doctor") return `${h.pass} pass, ${h.warn} warn, ${h.fail} fail`;
+  return h.complete ? "full attach" : (h.stopped_before ? "stopped before " + h.stopped_before : "no stage data") + `, ${h.failures} failures`;
+}
+
+async function overview() {
+  current = null; const v = $("view"); v.replaceChildren(el("div", {class: "card"}, el("h2", {}, "Overview"), el("p", {class: "mut"}, "Pick a run on the left, or compare two of the same kind.")));
+  for (const [k, key, title, fmt] of [["spec_coverage", "message_implemented_pct", "Spec messages implemented over time", x => x + "%"], ["failure_register", "stages_reached", "Attach stages reached over time", x => String(x)], ["failure_register", "failures", "Recorded failures over time", x => String(x)], ["doctor", "fail", "Doctor failures over time", x => String(x)]]) {
+    if (!RUNS.some(r => r.kind === k)) continue;
+    const t = await api("/api/trend?kind=" + k); v.append(el("div", {class: "card"}, trendChart(t.points, key, title, fmt)));
+  }
+}
+
+async function show(id) {
+  current = id; const d = await api("/api/run?id=" + encodeURIComponent(id)), v = $("view");
+  v.replaceChildren(el("div", {class: "card"}, el("h2", {}, id), el("button", {on: {click: () => { current = null; renderRuns(); overview(); }}}, "Back to overview")));
+  const draw = {spec_coverage: drawSpec, failure_register: drawRegister, doctor: drawDoctor}[d.kind]; v.append(draw(d));
+  document.querySelectorAll(".run").forEach(b => b.setAttribute("aria-pressed", String(b.firstChild.textContent === id)));
+}
+
+function drawSpec(d) {
+  const s = d.source || {}, f = el("div", {});
+  f.append(el("div", {class: "card"}, el("h2", {}, "Coverage by protocol"), el("p", {class: "mut"}, `Scanned ${s.branch || "?"} @ ${(s.commit || "").slice(0, 10)} ${s.subject ? "(" + s.subject + ")" : ""}. Name-based heuristic: it shows where to look, bench testing is the proof.`),
+    table([{t: "Protocol"}, {t: "Kind"}, {t: "Items", n: 1}, {t: "Implemented"}, {t: "Packed, unused", n: 1}, {t: "Missing", n: 1}],
+      d.rows.map(r => el("tr", {}, el("td", {}, r.protocol), el("td", {}, r.kind), el("td", {class: "n"}, r.total), el("td", {}, pctBar(r.implemented_pct)), el("td", {class: "n"}, r.counts.packed_unused || 0), el("td", {class: "n"}, r.counts.missing || 0))))));
+  const protos = [...new Set(d.gaps.map(g => g.protocol))], sel = el("select", {"aria-label": "Protocol filter"}, el("option", {value: ""}, "All protocols"), protos.map(p => el("option", {value: p}, p)));
+  const body = el("div", {}), draw = () => { body.replaceChildren(table([{t: "Protocol"}, {t: "Kind"}, {t: "Group"}, {t: "Name"}, {t: "Status"}], d.gaps.filter(g => !sel.value || g.protocol === sel.value).map(g => el("tr", {}, el("td", {}, g.protocol), el("td", {}, g.kind), el("td", {}, g.group), el("td", {}, el("code", {}, g.name), g.note ? el("pre", {}, g.note) : null), el("td", {}, tag(g.status)))))); };
+  sel.addEventListener("change", draw); draw();
+  f.append(el("div", {class: "card"}, el("h2", {}, `Features to add (${d.gaps.length})`), sel, body));
+  return f;
+}
+
+function drawRegister(d) {
+  const f = el("div", {}), h = d.headline;
+  f.append(el("div", {class: "card"}, el("h2", {}, "Attach stages"), el("p", {}, h.complete ? tag("PASS") : tag("FAIL"), " ", h.complete ? "Full attach with a PDU session." : `Stopped before: ${d.stopped_before || "unknown"}`), d.hint && !h.complete ? el("p", {class: "mut"}, d.hint) : null,
+    table([{t: "Stage"}, {t: "Reached"}], d.stages.map(s => el("tr", {}, el("td", {}, s.title), el("td", {}, tag(s.reached ? "PASS" : "FAIL")))))));
+  f.append(el("div", {class: "card"}, el("h2", {}, "Failures by signature"), table([{t: "Signature"}, {t: "Count", n: 1}, {t: "Example log line and hint"}],
+    d.signatures.map(s => el("tr", {}, el("td", {}, el("code", {}, s.id)), el("td", {class: "n"}, s.count), el("td", {}, el("pre", {}, s.example), s.hint))))));
+  if (d.failures.length) f.append(el("div", {class: "card"}, el("h2", {}, "Soak failures"), table([{t: "Kind"}, {t: "Component"}, {t: "Count", n: 1}, {t: "Detail"}], d.failures.map(x => el("tr", {}, el("td", {}, x.kind), el("td", {}, x.component), el("td", {class: "n"}, x.count || 1), el("td", {}, el("pre", {}, x.detail)))))));
+  if (d.soak) f.append(el("div", {class: "card"}, el("h2", {}, "Soak summary"), table([{t: "Metric"}, {t: "Value", n: 1}], Object.entries(d.soak).map(([k, v]) => el("tr", {}, el("td", {}, k), el("td", {class: "n"}, v ?? "-"))))));
+  if (d.spec_gaps.length) f.append(el("div", {class: "card"}, el("h2", {}, `Possible unsupported spec features (${d.spec_gaps.length})`), d.spec_gaps.map(g => el("pre", {}, g))));
+  return f;
+}
+
+function drawDoctor(d) {
+  return el("div", {class: "card"}, el("h2", {}, "Checks"), table([{t: "Status"}, {t: "Check"}, {t: "Message and fix"}], d.results.map(r => el("tr", {}, el("td", {}, tag(r.status)), el("td", {}, r.name), el("td", {}, r.msg, r.fix && (r.status === "FAIL" || r.status === "WARN") ? el("pre", {}, "fix: " + r.fix) : null)))));
+}
+
+async function compare() {
+  $("cmsg").textContent = "";
+  try {
+    const d = await api(`/api/diff?a=${encodeURIComponent($("ca").value)}&b=${encodeURIComponent($("cb").value)}`), v = $("view");
+    current = null; v.replaceChildren(el("div", {class: "card"}, el("h2", {}, `${d.a} → ${d.b}`), el("p", {class: "mut"}, "Green is better, red is worse.")));
+    v.append(drawDiff(d));
+  } catch (e) { $("cmsg").textContent = e.message; }
+}
+function change(from, to, betterWhenHigher) { const up = to > from; return el("span", {class: (up === betterWhenHigher) ? "good" : "badc"}, `${from} → ${to}`); }
+function drawDiff(d) {
+  const f = el("div", {});
+  if (d.kind === "spec_coverage") {
+    f.append(el("div", {class: "card"}, el("h2", {}, "Implemented % by protocol"), table([{t: "Protocol"}, {t: "Kind"}, {t: "Before", n: 1}, {t: "After", n: 1}, {t: "Change", n: 1}], d.rows.map(r => el("tr", {}, el("td", {}, r.protocol), el("td", {}, r.kind), el("td", {class: "n"}, r.before ?? "-"), el("td", {class: "n"}, r.after ?? "-"), el("td", {class: "n " + (r.delta > 0 ? "good" : r.delta < 0 ? "badc" : "")}, r.delta == null ? "-" : (r.delta > 0 ? "+" : "") + r.delta))))));
+    f.append(el("div", {class: "card"}, el("h2", {}, `Status changes (${d.status_changes.length})`), table([{t: "Item"}, {t: "From"}, {t: "To"}], d.status_changes.map(c => el("tr", {}, el("td", {}, el("code", {}, c.protocol + " " + c.name)), el("td", {}, tag(c.from)), el("td", {}, tag(c.to)))))));
+    f.append(el("div", {class: "card"}, el("h2", {}, `New items ${d.added.length}, removed ${d.removed.length}`), d.added.slice(0, 50).map(a => el("div", {}, "+ ", el("code", {}, a.name), " ", tag(a.status))), d.removed.slice(0, 50).map(a => el("div", {}, "- ", el("code", {}, a.name)))));
+  } else if (d.kind === "doctor") {
+    f.append(el("div", {class: "card"}, el("h2", {}, "Check changes"), table([{t: "Check"}, {t: "From"}, {t: "To"}, {t: "Message"}], [...d.changed.map(c => el("tr", {}, el("td", {}, c.name), el("td", {}, tag(c.from)), el("td", {}, tag(c.to)), el("td", {}, c.msg))), ...d.added.map(c => el("tr", {}, el("td", {}, c.name + " (new)"), el("td", {}, "-"), el("td", {}, tag(c.status)), el("td", {}, c.msg))), ...d.removed.map(c => el("tr", {}, el("td", {}, c.name + " (gone)"), el("td", {}, tag(c.status)), el("td", {}, "-"), el("td", {})))])));
+  } else {
+    f.append(el("div", {class: "card"}, el("h2", {}, "Attach progress"), el("p", {}, "Stopped before: ", String(d.stopped_before.from ?? "nothing (complete)"), " → ", String(d.stopped_before.to ?? "nothing (complete)")), table([{t: "Stage"}, {t: "Before"}, {t: "After"}], d.stage_changes.map(s => el("tr", {}, el("td", {}, s.title), el("td", {}, tag(s.from ? "PASS" : "FAIL")), el("td", {}, tag(s.to ? "PASS" : "FAIL")))))));
+    f.append(el("div", {class: "card"}, el("h2", {}, "Signature counts"), table([{t: "Signature"}, {t: "Count change", n: 1}, {t: "Example"}], d.signature_changes.map(s => el("tr", {}, el("td", {}, el("code", {}, s.id)), el("td", {class: "n"}, change(s.from, s.to, false)), el("td", {}, el("pre", {}, s.example)))))));
+    const fl = (title, arr) => el("div", {class: "card"}, el("h2", {}, `${title} (${arr.length})`), table([{t: "Kind"}, {t: "Component"}, {t: "Count", n: 1}, {t: "Detail"}], arr.map(x => el("tr", {}, el("td", {}, x.kind), el("td", {}, x.component), el("td", {class: "n"}, x.from != null ? change(x.from, x.count, false) : x.count), el("td", {}, el("pre", {}, x.detail))))));
+    f.append(fl("New failures", d.failures_new), fl("Resolved failures", d.failures_resolved), fl("Failures with changed counts", d.failures_count_changed));
+    f.append(el("div", {class: "card"}, el("h2", {}, `Possible spec gaps: ${d.spec_gaps_new.length} new, ${d.spec_gaps_resolved.length} gone`), d.spec_gaps_new.map(g => el("pre", {}, "+ " + g)), d.spec_gaps_resolved.map(g => el("pre", {}, "- " + g))));
+  }
+  return f;
+}
+$("cgo").addEventListener("click", compare);
+renderRuns().catch(e => { $("view").textContent = "Could not load runs: " + e.message; });
+</script>
+</body>
+</html>

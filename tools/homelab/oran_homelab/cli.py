@@ -1,10 +1,12 @@
 """oran-homelab command line."""
 
 import argparse
+import json
 import os
 import re
 import shlex
 import sys
+from datetime import datetime, timezone
 
 from . import doctor as doc
 from .config import load, validate
@@ -29,6 +31,15 @@ class Ctx:
         return subprocess.run(full, input=stdin, text=True).returncode == 0
 
 
+def now_iso() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def write_json(path: str, data: dict) -> None:
+    with open(path, "w") as f:
+        json.dump(data, f, indent=2)
+
+
 def detect_uplink(host) -> str:
     m = re.search(r"dev\s+(\S+)", host.run(["ip", "route", "get", "1.1.1.1"]).out)
     return m.group(1) if m else ""
@@ -37,6 +48,10 @@ def detect_uplink(host) -> str:
 def cmd_doctor(args, cfg, ctx) -> int:
     results = doc.run_all(ctx.host, cfg)
     print(doc.format_results(results))
+    if args.json:
+        write_json(args.json, {"kind": "doctor", "generated_at": now_iso(),
+                               "results": [{"status": r.status, "name": r.name, "msg": r.msg, "fix": r.fix} for r in results]})
+        print(f"\nwrote {args.json}")
     return 1 if any(r.status == doc.FAIL for r in results) else 0
 
 
@@ -245,8 +260,7 @@ def cmd_trace(args, cfg, ctx) -> int:
     rep = tr.analyse(lines)
     print(tr.format_report(rep))
     if args.json:
-        with open(args.json, "w") as f:
-            f.write(tr.to_json(rep))
+        write_json(args.json, {**json.loads(tr.to_json(rep)), "generated_at": now_iso()})
         print(f"\nwrote {args.json}")
     return 0 if rep.complete else 1
 
@@ -285,7 +299,13 @@ def cmd_selftest(args, cfg, ctx) -> int:
     return cmd_trace(args, cfg, ctx)
 
 
-COMMANDS = {"check-config": cmd_check_config, "selftest": cmd_selftest, "trace": cmd_trace, "doctor": cmd_doctor, "render": cmd_render, "install-core": cmd_install_core,
+def cmd_dashboard(args, cfg, ctx) -> int:
+    """Serves the diagnostics dashboard over a folder of tool JSON outputs (trace/doctor/soak/spec-coverage)."""
+    from . import dashboard
+    return dashboard.serve(os.path.expanduser(args.data), args.host, args.port)
+
+
+COMMANDS = {"dashboard": cmd_dashboard, "check-config": cmd_check_config, "selftest": cmd_selftest, "trace": cmd_trace, "doctor": cmd_doctor, "render": cmd_render, "install-core": cmd_install_core,
             "apply-core": cmd_apply_core, "provision": cmd_provision, "program-sim": cmd_program_sim, "nat": cmd_nat, "persist-nat": cmd_persist_nat, "unpersist-nat": cmd_unpersist_nat, "up": cmd_up}
 
 
@@ -295,14 +315,19 @@ def main(argv=None, host=None) -> int:
     p.add_argument("-c", "--config", default="homelab.toml")
     p.add_argument("--gnb-log", default="/tmp/gnb.log", help="trace: gNB log file")
     p.add_argument("--core-log", action="append", default=[], help="trace: extra core log, e.g. /var/log/open5gs/amf.log (repeatable)")
-    p.add_argument("--json", help="trace: also write the machine-readable report here")
+    p.add_argument("--json", help="trace/doctor: also write the machine-readable report here")
     p.add_argument("--timeout", type=int, default=40, help="selftest: seconds to wait for the attach")
     p.add_argument("--sim-index", type=int, default=0, help="program-sim: which [[sim]] entry to write (0 is the first)")
     p.add_argument("--reader", type=int, default=0, help="program-sim: PC/SC reader number")
     p.add_argument("--card-type", default="sysmoISIM-SJA2", choices=simtools.CARD_TYPES, help="program-sim: sysmocom card model")
     p.add_argument("--write", action="store_true", help="program-sim: really write the card (default only prints the command)")
+    p.add_argument("--data", default=os.path.join(OUT_DIR, "runs"), help="dashboard: folder of tool JSON outputs to show")
+    p.add_argument("--host", default="127.0.0.1", help="dashboard: address to listen on (default this machine only)")
+    p.add_argument("--port", type=int, default=8765, help="dashboard: port")
     p.add_argument("--dry-run", action="store_true", help="print the privileged commands instead of running them")
     args = p.parse_args(argv)
+    if args.command == "dashboard":  # needs no homelab.toml
+        return cmd_dashboard(args, None, None)
     try:
         cfg = load(args.config)
     except OSError as e:
