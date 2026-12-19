@@ -102,7 +102,11 @@ class ProcessBackend(Backend):
     def start_stack(self):
         stack = list(self.sc.get("stack", []))
         if "broker" in self.sc:
-            stack.insert(0, {"name": "broker", "cmd": self._broker_cmd(), "ready": "broker: up", "ready_timeout_s": 20})
+            entry = {"name": "broker", "cmd": self._broker_cmd(), "ready": "broker: up", "ready_timeout_s": 20}
+            if self.sc["broker"].get("after_stack"):  # start the broker once the gNB is up (the gNB then finds it waiting)
+                stack.append(entry)
+            else:
+                stack.insert(0, entry)
         for s in stack:
             log = os.path.join(self.dir, f"{s['name']}.log")
             p = self._spawn(s["name"], s["cmd"], log)
