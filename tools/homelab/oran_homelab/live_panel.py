@@ -16,6 +16,11 @@ STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dashboard
 ACTIVE: Monitor | None = None
 
 
+def handle(path: str, query: dict):
+    """Routes /live and /api/live; None when live monitoring is not running (so they 404 like any unknown page)."""
+    return LivePanel(ACTIVE).handle(path, query) if ACTIVE is not None else None
+
+
 class LivePanel:
     def __init__(self, monitor: Monitor, tailers=()):
         self.monitor, self.tailers = monitor, list(tailers)

@@ -221,8 +221,8 @@ class Http(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         panel = LivePanel.from_files(os.path.join(FIX, "gnb_attach_ok.log"), os.path.join(FIX, "gnb_metrics_degrading.jsonl"), replay=True)
-        self.addCleanup(panel.close)
-        srv, _ = db.serve_in_thread(tmp.name, panels=[panel])
+        self.addCleanup(panel.close)  # also clears live_panel.ACTIVE
+        srv, _ = db.serve_in_thread(tmp.name)
         self.addCleanup(srv.server_close)
         self.addCleanup(srv.shutdown)
         base = f"http://127.0.0.1:{srv.server_address[1]}"
@@ -237,7 +237,8 @@ class Http(unittest.TestCase):
         self.assertTrue(any(a["key"] == "ue0:snr" and a["active"] for a in d["alerts"]))
         html = urllib.request.urlopen(base + "/live").read().decode()
         self.assertIn("ORAN live gNB", html)
-        self.assertIn("textContent", urllib.request.urlopen(base + "/live").read().decode() + "textContent")
+        self.assertIn("textContent", urllib.request.urlopen(base + "/static/live.js").read().decode())
+        self.assertNotIn("<script>", html)  # the dashboard's CSP only allows scripts from /static
 
     def test_without_live_panel_routes_are_404(self):
         tmp = tempfile.TemporaryDirectory()
