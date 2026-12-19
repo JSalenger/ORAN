@@ -267,6 +267,77 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class ProgramSim(unittest.TestCase):
+    PYSIM = ("pySim-prog.py", "-p", "0", "-t", "sysmoISIM-SJA2", "-x", "001", "-y", "01", "-i", "001010000000001",
+             "-k", "00112233445566778899aabbccddeeff", "-o", "63bfa50ee6523365ff14c1f45f88737d", "-a", "12345678")
+    DBCTL = ("sudo", "/usr/bin/open5gs-dbctl", "add_ue_with_apn", "001010000000001",
+             "00112233445566778899aabbccddeeff", "63bfa50ee6523365ff14c1f45f88737d", "internet")
+
+    def run_cmd(self, host, extra=(), adm="12345678"):
+        from unittest import mock
+        env = {"SIM_ADM1": adm} if adm else {}
+        with mock.patch.dict(os.environ, env, clear=False):
+            if not adm:
+                os.environ.pop("SIM_ADM1", None)
+            return main(["program-sim", "-c", EXAMPLE, *extra], host=host)
+
+    def test_command_line(self):
+        from oran_homelab import sim as s
+        cmd = s.build_pysim_command("pySim-prog.py", Sim("001010000000001", "k" * 32, "o" * 32), "00101", 1, "sysmoUSIM-SJS1", "12345678")
+        self.assertEqual(cmd[:8], ["pySim-prog.py", "-p", "1", "-t", "sysmoUSIM-SJS1", "-x", "001", "-y"])
+        self.assertIn("12345678", cmd)
+        masked = s.build_pysim_command("pySim-prog.py", Sim("001010000000001", "k" * 32, "o" * 32, iccid="8988211000000000001"),
+                                       "310260", 0, "sysmoUSIM-SJS1", "12345678", mask_adm=True)
+        self.assertNotIn("12345678", masked)
+        self.assertIn("310", masked)
+        self.assertEqual(masked[-2:], ["-s", "8988211000000000001"])
+
+    def test_adm_check(self):
+        from oran_homelab import sim as s
+        self.assertIsNone(s.check_adm("12345678"))
+        self.assertIn("SIM_ADM1", s.check_adm(None))
+        self.assertIn("8 digit", s.check_adm("123"))
+
+    def test_default_prints_but_does_not_write(self):
+        host = FakeHost(tools=("pySim-prog.py", "open5gs-dbctl"))
+        self.assertEqual(self.run_cmd(host), 0)
+        self.assertEqual(getattr(host, "ran", []), [])
+
+    def test_write_runs_pysim_then_adds_to_open5gs(self):
+        ran = []
+        host = FakeHost(tools=("pySim-prog.py", "open5gs-dbctl"))
+        host.run = lambda cmd, timeout=30: (ran.append(tuple(cmd)), Proc(0, "Programming successful"))[1]
+        from unittest import mock
+        with mock.patch("subprocess.run") as sp:
+            sp.return_value.returncode = 0
+            self.assertEqual(self.run_cmd(host, ["--write"]), 0)
+            self.assertEqual(tuple(sp.call_args[0][0]) if sp.called else (), tuple(
+                (["sudo"] if os.geteuid() else []) + ["/usr/bin/open5gs-dbctl", "add_ue_with_apn", "001010000000001",
+                 "00112233445566778899aabbccddeeff", "63bfa50ee6523365ff14c1f45f88737d", "internet"]))
+        self.assertEqual(ran, [self.PYSIM])
+
+    def test_pysim_failure_leaves_open5gs_alone(self):
+        host = FakeHost(tools=("pySim-prog.py", "open5gs-dbctl"))
+        host.run = lambda cmd, timeout=30: Proc(1, "Card did not accept ADM 12345678")
+        from unittest import mock
+        with mock.patch("subprocess.run") as sp:
+            self.assertEqual(self.run_cmd(host, ["--write"]), 1)
+            self.assertFalse(sp.called)
+
+    def test_write_needs_adm_and_pysim(self):
+        self.assertEqual(self.run_cmd(FakeHost(tools=("pySim-prog.py",)), ["--write"], adm=None), 1)
+        self.assertEqual(self.run_cmd(FakeHost(), ["--write"]), 1)
+        self.assertEqual(self.run_cmd(FakeHost(tools=("pySim-prog.py",)), ["--write"], adm="12"), 1)
+
+    def test_dry_run_flag_never_writes(self):
+        host = FakeHost(tools=("pySim-prog.py",))
+        host.run = lambda cmd, timeout=30: self.fail("must not run")
+        self.assertEqual(self.run_cmd(host, ["--write", "--dry-run"]), 0)
+
+    def test_bad_sim_index(self):
+        self.assertEqual(self.run_cmd(FakeHost(), ["--sim-index", "5"]), 1)
+
+
 FIND_LIME = """######################################################
 ##     Soapy SDR -- the SDR abstraction library     ##
 ######################################################

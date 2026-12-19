@@ -16,6 +16,7 @@ class Sim:
     key: str
     opc: str
     apn: str = "internet"
+    iccid: str = ""
 
 
 @dataclass
