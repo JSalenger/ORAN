@@ -15,6 +15,9 @@ bandwidth_mhz = 20
 tx_gain = 70
 rx_gain = 40
 clock = "internal"    # internal | external | gpsdo
+# device = "b210"     # b210 (default) | limesdr | bladerf | soapy. The Soapy devices are EXPERIMENTAL.
+# soapy_driver = ""   # only for device = "soapy": the driver name printed by `SoapySDRUtil --find`
+# soapy_args = ""     # optional, e.g. serial=1D3A12345 when two radios are plugged in
 
 [core]
 ue_subnet = "10.45.0.0/16"
