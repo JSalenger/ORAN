@@ -24,6 +24,7 @@ Use `--dry-run` to print every privileged command without running it.
 | `render` | writes `~/.oran-homelab/gnb.yml` for OCUDU from `homelab.toml` |
 | `install-core` | installs Open5GS from `ppa:open5gs/latest` |
 | `apply-core` | sets PLMN/TAC in `/etc/open5gs/amf.yaml` and `nrf.yaml` (backs up as `.oran-bak`) and restarts them |
+| `program-sim` | writes a `[[sim]]` to a sysmocom card with pySim, then adds the same subscriber to Open5GS (see below) |
 | `provision` | adds each `[[sim]]` to the Open5GS database with `open5gs-dbctl` (IMSI, Ki, OPc, APN) |
 | `nat` | enables IP forwarding, creates `ogstun` if missing, adds MASQUERADE and FORWARD rules for the UE subnet |
 | `trace` | reads the gNB log (and optional Open5GS logs) and prints how far a phone attach got, the likely cause where it stopped, known failure signatures, and possible unsupported spec features. `--json out.json` writes a machine-readable report |
@@ -60,3 +61,22 @@ box is the safe way to start.
 ## Tests
 
 `python3 -m unittest discover -s tools/homelab/tests`
+
+## Programming sysmocom SIM cards
+
+`oran-homelab program-sim` writes one `[[sim]]` entry (IMSI, Ki, OPc, optional `iccid`) to a programmable card with
+`pySim-prog.py` and then adds the same subscriber to Open5GS, so both sides always agree.
+
+```
+export SIM_ADM1=12345678               # the 8 digit ADM1 PIN printed on the card pack
+oran-homelab program-sim               # prints the command only, nothing is written
+oran-homelab program-sim --write       # really programs the card, then updates Open5GS
+```
+
+Options: `--sim-index N` (which `[[sim]]`, default 0), `--reader N` (PC/SC reader), `--card-type`
+(`sysmoUSIM-SJS1`, `sysmoISIM-SJA2` default, `sysmoISIM-SJA5`). `--dry-run` never writes, even with `--write`.
+
+Safety: a card locks for good after three wrong ADM1 attempts and a write cannot be undone, so the default only prints
+the command with the PIN masked. The PIN is read from `SIM_ADM1`, never from `homelab.toml`. Open5GS is only changed when
+pySim reports success. Needs pySim (https://github.com/osmocom/pysim) and a PC/SC reader with `pcscd`. The pySim options
+are written from its documented command line and have not been run against a real card.

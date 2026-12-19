@@ -9,6 +9,7 @@ import sys
 from . import doctor as doc
 from .config import Config, load, validate
 from .render import OPEN5GS_FILES, patch_open5gs, render_gnb, render_srsue
+from . import sim as simtools
 from . import trace as tr
 from .system import Host
 
@@ -94,6 +95,60 @@ def cmd_provision(args, cfg, ctx) -> int:
         # dbctl add_ue_with_apn is idempotent enough: re-adding an IMSI reports it exists, which is fine.
         ok &= ctx.sudo([dbctl, "add_ue_with_apn", s.imsi, s.key, s.opc, s.apn])
     return 0 if ok else 1
+
+
+def provision_sim(ctx, s) -> bool:
+    dbctl = ctx.host.which("open5gs-dbctl")
+    if not dbctl:
+        print("open5gs-dbctl not found. Add the subscriber in the Open5GS WebUI (http://localhost:9999) "
+              f"with IMSI {s.imsi} and the Ki/OPc written to the card.", file=sys.stderr)
+        return False
+    return ctx.sudo([dbctl, "add_ue_with_apn", s.imsi, s.key, s.opc, s.apn])
+
+
+def cmd_program_sim(args, cfg, ctx) -> int:
+    """Writes one [[sim]] to a sysmocom card with pySim, then adds the same subscriber to Open5GS.
+
+    Without --write it only prints the command (the ADM1 PIN masked), because three wrong ADM1 attempts lock a card
+    for good and a write cannot be undone.
+    """
+    if not cfg.sims:
+        print("no [[sim]] entries in homelab.toml", file=sys.stderr)
+        return 1
+    if not 0 <= args.sim_index < len(cfg.sims):
+        print(f"--sim-index {args.sim_index} is outside the {len(cfg.sims)} [[sim]] entries.", file=sys.stderr)
+        return 1
+    s = cfg.sims[args.sim_index]
+    write = args.write and not ctx.dry
+    adm = os.environ.get(simtools.ADM_ENV)
+    problem = simtools.check_adm(adm)
+    if problem and write:
+        print(f"Cannot write the card: {problem}", file=sys.stderr)
+        return 1
+    tool = simtools.find_pysim(ctx.host)
+    if not tool:
+        if write:
+            print("pySim is not installed. Install it: git clone https://github.com/osmocom/pysim && "
+                  "pip install -r pysim/requirements.txt, and put pySim-prog.py on PATH. A PC/SC reader and pcscd are also needed "
+                  "(sudo apt install pcscd pcsc-tools).", file=sys.stderr)
+            return 1
+        tool = simtools.PYSIM_NAMES[0]
+    shown = simtools.build_pysim_command(tool, s, cfg.plmn, args.reader, args.card_type, adm or "", mask_adm=True)
+    print("+", shlex.join(shown))
+    if not write:
+        if problem:
+            print(f"Note: {problem}")
+        print("Nothing was written. Re-run with --write to program the card. A card accepts only three wrong ADM1 attempts "
+              "before it locks for good, so check the PIN first. Open5GS is updated after a successful write.")
+        return 0
+    cmd = simtools.build_pysim_command(tool, s, cfg.plmn, args.reader, args.card_type, adm)
+    proc = ctx.host.run(cmd, timeout=120)
+    if proc.rc != 0:
+        tail = "\n".join(proc.out.strip().splitlines()[-5:]).replace(adm, "********")
+        print(f"pySim failed (exit {proc.rc}). The Open5GS database was not changed.\n{tail}", file=sys.stderr)
+        return 1
+    print(f"Card written for IMSI {s.imsi}.")
+    return 0 if provision_sim(ctx, s) else 1
 
 
 def cmd_nat(args, cfg, ctx) -> int:
@@ -190,7 +245,7 @@ def cmd_selftest(args, cfg, ctx) -> int:
 
 
 COMMANDS = {"check-config": cmd_check_config, "selftest": cmd_selftest, "trace": cmd_trace, "doctor": cmd_doctor, "render": cmd_render, "install-core": cmd_install_core,
-            "apply-core": cmd_apply_core, "provision": cmd_provision, "nat": cmd_nat, "up": cmd_up}
+            "apply-core": cmd_apply_core, "provision": cmd_provision, "program-sim": cmd_program_sim, "nat": cmd_nat, "up": cmd_up}
 
 
 def main(argv=None, host=None) -> int:
@@ -201,6 +256,10 @@ def main(argv=None, host=None) -> int:
     p.add_argument("--core-log", action="append", default=[], help="trace: extra core log, e.g. /var/log/open5gs/amf.log (repeatable)")
     p.add_argument("--json", help="trace: also write the machine-readable report here")
     p.add_argument("--timeout", type=int, default=40, help="selftest: seconds to wait for the attach")
+    p.add_argument("--sim-index", type=int, default=0, help="program-sim: which [[sim]] entry to write (0 is the first)")
+    p.add_argument("--reader", type=int, default=0, help="program-sim: PC/SC reader number")
+    p.add_argument("--card-type", default="sysmoISIM-SJA2", choices=simtools.CARD_TYPES, help="program-sim: sysmocom card model")
+    p.add_argument("--write", action="store_true", help="program-sim: really write the card (default only prints the command)")
     p.add_argument("--dry-run", action="store_true", help="print the privileged commands instead of running them")
     args = p.parse_args(argv)
     try:
@@ -208,7 +267,7 @@ def main(argv=None, host=None) -> int:
     except OSError as e:
         print(f"cannot read {args.config}: {e}. Copy homelab.example.toml to homelab.toml.", file=sys.stderr)
         return 2
-    if args.command in ("render", "apply-core", "provision", "up"):
+    if args.command in ("render", "apply-core", "provision", "program-sim", "up"):
         errs = validate(cfg)
         if errs:
             print("\n".join(errs), file=sys.stderr)
