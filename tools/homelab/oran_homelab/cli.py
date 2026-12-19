@@ -5,6 +5,7 @@ import json
 import os
 import re
 import shlex
+import subprocess
 import sys
 from datetime import datetime, timezone
 
@@ -35,6 +36,17 @@ def now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def git_commit() -> str | None:
+    """Commit the tools are running from (CI sha, else the checkout's HEAD), so the dashboard can say which commit a result belongs to."""
+    sha = os.environ.get("GITHUB_SHA")
+    if not sha:
+        try:
+            sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=os.path.dirname(os.path.abspath(__file__)), capture_output=True, text=True, timeout=5).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            return None
+    return sha if re.fullmatch(r"[0-9a-f]{7,40}", sha or "") else None
+
+
 def write_json(path: str, data: dict) -> None:
     with open(path, "w") as f:
         json.dump(data, f, indent=2)
@@ -49,7 +61,7 @@ def cmd_doctor(args, cfg, ctx) -> int:
     results = doc.run_all(ctx.host, cfg)
     print(doc.format_results(results))
     if args.json:
-        write_json(args.json, {"kind": "doctor", "generated_at": now_iso(),
+        write_json(args.json, {"kind": "doctor", "generated_at": now_iso(), "commit": git_commit(),
                                "results": [{"status": r.status, "name": r.name, "msg": r.msg, "fix": r.fix} for r in results]})
         print(f"\nwrote {args.json}")
     return 1 if any(r.status == doc.FAIL for r in results) else 0
@@ -260,9 +272,22 @@ def cmd_trace(args, cfg, ctx) -> int:
     rep = tr.analyse(lines)
     print(tr.format_report(rep))
     if args.json:
-        write_json(args.json, {**json.loads(tr.to_json(rep)), "generated_at": now_iso()})
+        write_json(args.json, {**json.loads(tr.to_json(rep)), "generated_at": now_iso(), "suite": "ci_attach", "commit": git_commit()})
         print(f"\nwrote {args.json}")
     return 0 if rep.complete else 1
+
+
+def cmd_bench(args, cfg, ctx) -> int:
+    """Records a manual phone test into the dashboard's data folder (same record the dashboard's form writes)."""
+    from . import history
+    data = {"phone_model": args.phone, "result": args.result, "notes": args.notes, "commit": args.commit or git_commit(), "band": args.band}
+    try:
+        rid = history.record_bench(os.path.expanduser(args.data), data)
+    except (history.BenchError, OSError) as e:
+        print(f"cannot record: {e}", file=sys.stderr)
+        return 2
+    print(f"recorded {rid} in {args.data}")
+    return 0
 
 
 def cmd_selftest(args, cfg, ctx) -> int:
@@ -302,10 +327,10 @@ def cmd_selftest(args, cfg, ctx) -> int:
 def cmd_dashboard(args, cfg, ctx) -> int:
     """Serves the diagnostics dashboard over a folder of tool JSON outputs (trace/doctor/soak/spec-coverage)."""
     from . import dashboard
-    return dashboard.serve(os.path.expanduser(args.data), args.host, args.port)
+    return dashboard.serve(os.path.expanduser(args.data), args.host, args.port, args.plugins)
 
 
-COMMANDS = {"dashboard": cmd_dashboard, "check-config": cmd_check_config, "selftest": cmd_selftest, "trace": cmd_trace, "doctor": cmd_doctor, "render": cmd_render, "install-core": cmd_install_core,
+COMMANDS = {"dashboard": cmd_dashboard, "bench": cmd_bench, "check-config": cmd_check_config, "selftest": cmd_selftest, "trace": cmd_trace, "doctor": cmd_doctor, "render": cmd_render, "install-core": cmd_install_core,
             "apply-core": cmd_apply_core, "provision": cmd_provision, "program-sim": cmd_program_sim, "nat": cmd_nat, "persist-nat": cmd_persist_nat, "unpersist-nat": cmd_unpersist_nat, "up": cmd_up}
 
 
@@ -323,11 +348,19 @@ def main(argv=None, host=None) -> int:
     p.add_argument("--write", action="store_true", help="program-sim: really write the card (default only prints the command)")
     p.add_argument("--data", default=os.path.join(OUT_DIR, "runs"), help="dashboard: folder of tool JSON outputs to show")
     p.add_argument("--host", default="127.0.0.1", help="dashboard: address to listen on (default this machine only)")
+    p.add_argument("--plugins", action="append", default=[], help="dashboard: extra folder of Python panel plugins (repeatable); see docs/dashboard-plugins.md")
     p.add_argument("--port", type=int, default=8765, help="dashboard: port")
+    p.add_argument("--phone", help="bench: phone model, e.g. \"Pixel 8\"")
+    p.add_argument("--result", choices=["pass", "partial", "fail"], help="bench: how the test went")
+    p.add_argument("--notes", default="", help="bench: what you saw (band, signal, what broke)")
+    p.add_argument("--commit", help="bench: gNB commit tested (default: this checkout's HEAD)")
+    p.add_argument("--band", help="bench: band or ARFCN used")
     p.add_argument("--dry-run", action="store_true", help="print the privileged commands instead of running them")
     args = p.parse_args(argv)
-    if args.command == "dashboard":  # needs no homelab.toml
-        return cmd_dashboard(args, None, None)
+    if args.command == "bench" and not (args.phone and args.result):
+        p.error("bench needs --phone and --result")
+    if args.command in ("dashboard", "bench"):  # need no homelab.toml
+        return COMMANDS[args.command](args, None, None)
     try:
         cfg = load(args.config)
     except OSError as e:

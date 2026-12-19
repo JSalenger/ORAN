@@ -24,6 +24,11 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .PASS,.implemented,.good{color:var(--ok)}.WARN,.packed_unused,.test_only{color:var(--warn)}.FAIL,.missing,.badc{color:var(--bad)}.INFO,.out_of_scope{color:var(--mut)}
 code,pre{font:12.5px ui-monospace,monospace}pre{margin:2px 0;white-space:pre-wrap;word-break:break-all;color:var(--mut)}
 .bar{display:inline-block;height:10px;background:var(--ok);border-radius:2px;vertical-align:middle}.barbg{display:inline-block;width:140px;height:10px;background:var(--line);border-radius:2px;vertical-align:middle}
+.strip{display:inline-flex;gap:2px;vertical-align:middle}.strip i{display:inline-block;width:10px;height:16px;border-radius:2px;font:700 9px/16px system-ui;text-align:center;font-style:normal;color:var(--bg)}
+.strip .PASS{background:var(--ok)}.strip .WARN{background:var(--warn)}.strip .FAIL{background:var(--bad)}.strip .INFO{background:var(--mut)}.strip .ok{background:var(--ok)}.strip .no{background:var(--bad)}
+.strip i.reg{outline:2px solid var(--fg);outline-offset:1px}
+.panels button{display:block;width:100%;margin-bottom:6px;text-align:left}.panels button[aria-pressed=true]{border-color:var(--info);outline:1px solid var(--info)}
+label{display:block;margin:6px 0 2px;color:var(--mut)}input[type=text],textarea{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:4px 8px;width:100%}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.mut{color:var(--mut)}
 svg text{fill:var(--mut);font-size:11px}
 </style>
@@ -32,6 +37,8 @@ svg text{fill:var(--mut);font-size:11px}
 <header><h1>ORAN diagnostics</h1><small id="root"></small><small>Reads local JSON only. Nothing leaves this machine.</small></header>
 <main>
 <aside>
+  <div class="card panels"><h2>Panels</h2>
+    <button id="pov" aria-pressed="true">Overview</button><button id="phw" aria-pressed="false">Hardware health</button><button id="pts" aria-pressed="false">Test history</button></div>
   <div class="card"><h2>Runs</h2><div id="runs"></div></div>
   <div class="card"><h2>Compare two runs</h2>
     <div class="row"><select id="ca" aria-label="Older run"></select> to <select id="cb" aria-label="Newer run"></select></div>
@@ -50,8 +57,8 @@ function el(tag, attrs, ...kids) {
   return e;
 }
 const tag = s => el("span", {class: "tag " + s}, s);
-const KIND = {spec_coverage: "Spec coverage", failure_register: "Failure register", doctor: "Doctor"};
-let RUNS = [], current = null;
+const KIND = {spec_coverage: "Spec coverage", failure_register: "Failure register", doctor: "Doctor", bench_test: "Bench tests"};
+let RUNS = [], current = null, panel = "pov";
 
 async function api(path) { const r = await fetch(path); const j = await r.json(); if (!r.ok) throw new Error(j.error || r.statusText); return j; }
 function table(heads, rows) {
@@ -90,27 +97,60 @@ async function renderRuns() {
     const sel = $(id); sel.replaceChildren(...RUNS.map(r => el("option", {value: r.id}, `${r.id} (${KIND[r.kind]})`)));
   }
   if (RUNS.length >= 2) { $("ca").selectedIndex = RUNS.length - 2; $("cb").selectedIndex = RUNS.length - 1; }
-  if (!current) overview();
+  if (!current && panel === "pov") overview();
 }
 function headlineText(r) {
   const h = r.headline;
   if (r.kind === "spec_coverage") return `${h.message_implemented_pct ?? "-"}% messages implemented`;
+  if (r.kind === "bench_test") return `${h.phone_model}: ${h.result}`;
   if (r.kind === "doctor") return `${h.pass} pass, ${h.warn} warn, ${h.fail} fail`;
   return h.complete ? "full attach" : (h.stopped_before ? "stopped before " + h.stopped_before : "no stage data") + `, ${h.failures} failures`;
 }
 
+const LV = {ok: "PASS", warn: "WARN", fail: "FAIL", info: "INFO", unknown: "INFO"};
+const lvTag = l => el("span", {class: "tag " + (LV[l] || "INFO")}, l);
+
 async function overview() {
-  current = null; const v = $("view"); v.replaceChildren(el("div", {class: "card"}, el("h2", {}, "Overview"), el("p", {class: "mut"}, "Pick a run on the left, or compare two of the same kind.")));
-  for (const [k, key, title, fmt] of [["spec_coverage", "message_implemented_pct", "Spec messages implemented over time", x => x + "%"], ["failure_register", "stages_reached", "Attach stages reached over time", x => String(x)], ["failure_register", "failures", "Recorded failures over time", x => String(x)], ["doctor", "fail", "Doctor failures over time", x => String(x)]]) {
+  current = null; setPanel("pov"); const v = $("view"), o = await api("/api/overview");
+  v.replaceChildren(el("div", {class: "card"}, el("h2", {}, "Setup health: ", lvTag(o.overall)),
+    el("p", {class: "mut"}, `${o.counts.ok} ok, ${o.counts.warn} warn, ${o.counts.fail} fail, ${o.counts.unknown} with no data yet.`),
+    o.plugin_errors.length ? el("div", {}, el("h3", {}, "Plugin problems"), o.plugin_errors.map(e => el("pre", {}, e))) : null,
+    o.attention.length ? table([{t: "Level"}, {t: "Panel"}, {t: "What is wrong"}, {t: "What to do"}], o.attention.map(a => el("tr", {}, el("td", {}, lvTag(a.level)), el("td", {}, el("button", {on: {click: () => panelPage(a.panel)}}, a.title)), el("td", {}, a.summary), el("td", {}, a.hint)))) : el("p", {}, "Nothing needs attention.")));
+  for (const a of o.areas) {
+    const ps = o.panels.filter(p => p.area === a.id);
+    if (!ps.length) continue;
+    v.append(el("div", {class: "card"}, el("h2", {}, a.title, " ", lvTag(a.level)), table([{t: "Level"}, {t: "Panel"}, {t: "Summary"}, {t: "Updated"}], ps.map(p => el("tr", {}, el("td", {}, lvTag(p.status.level)), el("td", {}, el("button", {on: {click: () => panelPage(p.id)}}, p.title)), el("td", {}, p.status.summary), el("td", {}, p.updated ? when(p.updated) : "-"))))));
+  }
+  const empty = o.missing.map(m => el("li", {}, el("b", {}, m.title + ": "), m.fill));
+  if (empty.length) v.append(el("div", {class: "card"}, el("h2", {}, "No data yet"), el("ul", {}, empty)));
+  for (const [k, key, title, fmt] of [["spec_coverage", "message_implemented_pct", "Spec messages implemented over time", x => x + "%"], ["doctor", "fail", "Doctor failures over time", x => String(x)]]) {
     if (!RUNS.some(r => r.kind === k)) continue;
     const t = await api("/api/trend?kind=" + k); v.append(el("div", {class: "card"}, trendChart(t.points, key, title, fmt)));
   }
 }
 
+function widget(w) {
+  const lvl = c => c && typeof c === "object" ? el("span", {class: "tag " + (LV[c.level] || "INFO")}, c.text) : (c ?? "");
+  if (w.type === "text") return el("p", {}, w.text);
+  if (w.type === "stat") return el("p", {}, el("b", {}, w.label + ": "), String(w.value), w.unit ? " " + w.unit : "");
+  if (w.type === "kv") return el("div", {}, w.title ? el("h3", {}, w.title) : null, table([{t: "Item"}, {t: "Value"}], (w.items || []).map(([k, x]) => el("tr", {}, el("td", {}, k), el("td", {}, String(x))))));
+  if (w.type === "list") return el("div", {}, w.title ? el("h3", {}, w.title) : null, el("ul", {}, (w.items || []).map(i => el("li", {}, i))));
+  if (w.type === "table") return el("div", {}, w.title ? el("h3", {}, w.title) : null, table((w.columns || []).map(c => ({t: c})), (w.rows || []).map(r => el("tr", {}, r.map(c => el("td", {}, c && typeof c === "object" ? lvl(c) : el("span", {}, String(c ?? ""))))))));
+  if (w.type === "series") return trendChart((w.points || []).map(p => ({time: p.t, v: p.v})), "v", w.title || "Trend", x => String(x) + (w.unit || ""));
+  return null;
+}
+
+async function panelPage(id) {
+  setPanel("run"); current = null; const p = await api("/api/panel?id=" + encodeURIComponent(id)), v = $("view");
+  v.replaceChildren(el("div", {class: "card"}, el("h2", {}, p.title, " ", lvTag(p.status.level)), el("p", {class: "mut"}, p.description), el("p", {}, p.status.summary), p.status.hint ? el("pre", {}, p.status.hint) : null,
+    (p.status.metrics || []).map(m => el("span", {class: "mut", style: "margin-right:14px"}, `${m.label}: ${m.value ?? "-"}${m.unit ? " " + m.unit : ""}`)), p.updated ? el("p", {class: "mut"}, "Newest data: " + when(p.updated) + " in " + p.run_id) : null,
+    el("p", {}, el("button", {on: {click: overview}}, "Back to overview"))), ...(p.widgets || []).map(w => el("div", {class: "card"}, widget(w))));
+}
+
 async function show(id) {
-  current = id; const d = await api("/api/run?id=" + encodeURIComponent(id)), v = $("view");
-  v.replaceChildren(el("div", {class: "card"}, el("h2", {}, id), el("button", {on: {click: () => { current = null; renderRuns(); overview(); }}}, "Back to overview")));
-  const draw = {spec_coverage: drawSpec, failure_register: drawRegister, doctor: drawDoctor}[d.kind]; v.append(draw(d));
+  setPanel("run"); current = id; const d = await api("/api/run?id=" + encodeURIComponent(id)), v = $("view");
+  v.replaceChildren(el("div", {class: "card"}, el("h2", {}, id), el("button", {on: {click: () => { current = null; setPanel("pov"); renderRuns(); overview(); }}}, "Back to overview")));
+  const draw = {spec_coverage: drawSpec, failure_register: drawRegister, doctor: drawDoctor, bench_test: drawBench}[d.kind]; v.append(draw(d));
   document.querySelectorAll(".run").forEach(b => b.setAttribute("aria-pressed", String(b.firstChild.textContent === id)));
 }
 
@@ -138,9 +178,72 @@ function drawRegister(d) {
   return f;
 }
 
+function drawBench(d) {
+  return el("div", {class: "card"}, el("h2", {}, d.phone_model), el("p", {}, tag(d.result === "pass" ? "PASS" : d.result === "fail" ? "FAIL" : "WARN"), " ", d.result), d.commit ? el("p", {}, "gNB commit ", el("code", {}, d.commit)) : null, d.band ? el("p", {}, "Band: " + d.band) : null, el("pre", {}, d.notes || "No notes."));
+}
+
 function drawDoctor(d) {
   return el("div", {class: "card"}, el("h2", {}, "Checks"), table([{t: "Status"}, {t: "Check"}, {t: "Message and fix"}], d.results.map(r => el("tr", {}, el("td", {}, tag(r.status)), el("td", {}, r.name), el("td", {}, r.msg, r.fix && (r.status === "FAIL" || r.status === "WARN") ? el("pre", {}, "fix: " + r.fix) : null)))));
 }
+
+function setPanel(id) { panel = id; for (const b of ["pov", "phw", "pts"]) $(b).setAttribute("aria-pressed", String(b === id)); }
+function strip(items, label) { const s = el("span", {class: "strip", role: "img", "aria-label": label}); for (const [cls, ch, title, reg] of items) s.append(el("i", {class: cls + (reg ? " reg" : ""), title}, ch)); return s; }
+const LETTER = {PASS: "P", WARN: "W", FAIL: "F", INFO: "i"};
+const ago = t => { const h = (Date.now() - new Date(t)) / 36e5; return isNaN(h) ? t : h < 1 ? "under an hour ago" : h < 48 ? Math.round(h) + " h ago" : Math.round(h / 24) + " days ago"; };
+const shortSha = c => c ? c.slice(0, 8) : "unknown";
+
+async function hardware() {
+  setPanel("phw"); current = null; const d = await api("/api/hardware"), v = $("view");
+  v.replaceChildren();
+  if (!d.runs) { v.append(el("div", {class: "card"}, el("h2", {}, "Hardware health"), el("p", {class: "mut"}, "No doctor runs yet. Run `oran-homelab doctor --json ~/.oran-homelab/runs/doctor-1.json` (a cron job or systemd timer every few minutes gives a useful history), then reload."))); return; }
+  const stale = (Date.now() - new Date(d.latest.time)) > 7 * 864e5;
+  v.append(el("div", {class: "card"}, el("h2", {}, "Hardware and environment health"),
+    el("p", {}, `Latest doctor run ${when(d.latest.time)} (${ago(d.latest.time)}), ${d.runs} run(s) of history.`), stale ? el("p", {}, tag("WARN"), " This run is more than a week old, so it may not describe the bench now.") : null,
+    el("p", {class: "mut"}, "Each strip shows the last results of that check, oldest left. P pass, W warn, F fail, i info. Doctor checks what the host can see; it does not read live B210 underrun or overflow counters."),
+    d.groups.map(g => el("span", {class: "row", style: "display:inline-flex;margin-right:14px"}, tag(g.status), g.title))));
+  if (d.changes.length) v.append(el("div", {class: "card"}, el("h2", {}, "Changed since the previous run"), table([{t: "Check"}, {t: "From"}, {t: "To"}, {t: "Message"}],
+    d.changes.map(c => el("tr", {}, el("td", {}, c.name), el("td", {}, tag(c.from)), el("td", {}, tag(c.to)), el("td", {}, c.worse ? "Worse. " : "Better. ", c.msg))))));
+  for (const g of d.groups) v.append(el("div", {class: "card"}, el("h2", {}, tag(g.status), " ", g.title),
+    table([{t: "Status"}, {t: "Check"}, {t: "History"}, {t: "Detail"}], g.checks.map(c => el("tr", {}, el("td", {}, tag(c.status)), el("td", {}, c.name, c.flapping ? el("div", {}, tag("WARN"), " flapping") : null),
+      el("td", {}, strip(c.history.map(s => [s, LETTER[s] || "?", s]), `${c.name} history: ${c.history.join(", ")}`)),
+      el("td", {}, c.msg, c.status !== "PASS" ? el("pre", {}, (c.fix ? "fix: " + c.fix + "\n" : "") + (c.last_pass ? "last passed " + ago(c.last_pass) : "never passed in recorded history") + ", this state since " + ago(c.same_since)) : null))))));
+}
+
+async function tests() {
+  setPanel("pts"); current = null; const d = await api("/api/tests"), v = $("view");
+  v.replaceChildren(el("div", {class: "card"}, el("h2", {}, "Test history"), el("p", {class: "mut"}, "Boxes are runs, oldest left; a green box passed, a red one failed, an outlined one is flagged as a regression against the run before it. Add `commit` and `suite` to a run's JSON (the tools do this for you) to see which commits a regression happened between.")));
+  for (const s of d.suites) {
+    const card = el("div", {class: "card"}, el("h2", {}, s.title));
+    if (!s.total) { card.append(el("p", {class: "mut"}, "No runs yet. " + ({ci_attach: "The Attach workflow's trace.json (`oran-homelab trace --json`) belongs here.", soak: "`oran-soak --json file.json` writes one.", fuzz: "`python -m oran_soak.fuzz logs/*.log --into file.json` writes one."})[s.id])); v.append(card); continue; }
+    card.append(el("p", {}, `${s.passed} of ${s.total} runs passed, ${s.recent_pass_rate}% of the last ${Math.min(10, s.total)}. `, s.latest_regression ? [tag("FAIL"), " Latest run is a regression."] : s.regressions ? `${s.regressions} regression(s) so far.` : "No regressions."));
+    card.append(strip(s.runs.slice(-60).map(r => [r.ok ? "ok" : "no", r.ok ? "✓" : "✗", `${when(r.time)}: ${r.text}`, r.regression.length && !r.flaky]), `${s.title}: ${s.passed} of ${s.total} passed`));
+    const key = {ci_attach: ["stages_reached", "Attach stages reached", String], soak: ["attach_success_rate", "Soak attach success", x => Math.round(x * 100) + "%"], fuzz: ["failures", "Fuzz findings per run", String]}[s.id];
+    card.append(trendChart(s.runs.map(r => ({time: r.time, [key[0]]: r.metrics[key[0]]})), key[0], key[1], key[2]));
+    const flagged = s.runs.filter(r => r.regression.length).reverse();
+    if (flagged.length) card.append(el("h3", {}, "Regression flags"), table([{t: "Run"}, {t: "Commits"}, {t: "What got worse"}], flagged.map(r => el("tr", {}, el("td", {}, r.id, el("small", {class: "mut"}, " " + when(r.time))),
+      el("td", {}, r.flaky ? "same commit " + shortSha(r.commit) : r.commits ? `${shortSha(r.commits.from)} → ${shortSha(r.commits.to)}` : "unknown"),
+      el("td", {}, r.flaky ? el("div", {}, tag("WARN"), " flaky or environment: result changed on the same commit") : null, r.regression.map(w => el("div", {}, w)))))));
+    card.append(el("h3", {}, "Recent runs"), table([{t: "Result"}, {t: "Run"}, {t: "Commit"}, {t: "Outcome"}], s.runs.slice(-8).reverse().map(r => el("tr", {}, el("td", {}, tag(r.ok ? "PASS" : "FAIL")), el("td", {}, el("button", {on: {click: () => show(r.id)}}, r.id)), el("td", {}, el("code", {}, shortSha(r.commit))), el("td", {}, r.text)))));
+    v.append(card);
+  }
+  const b = d.bench, form = el("form", {}), msg = el("p", {class: "mut", role: "status"});
+  const f = (name, label, ph) => [el("label", {for: "b-" + name}, label), el("input", {type: "text", id: "b-" + name, name, placeholder: ph || "", autocomplete: "off"})];
+  const res = el("select", {id: "b-result", name: "result", "aria-label": "Result"}, ["pass", "partial", "fail"].map(x => el("option", {value: x}, x)));
+  form.append(...f("phone_model", "Phone model", "Pixel 8, iPhone 15, ..."), el("label", {for: "b-result"}, "Result (pass = attached and passed data)"), res, ...f("band", "Band or ARFCN (optional)", "n78 / 632628"), ...f("commit", "gNB commit (optional, git sha)"),
+    el("label", {for: "b-notes"}, "Notes"), el("textarea", {id: "b-notes", name: "notes", rows: 3, placeholder: "Signal, what the phone showed, what broke"}), el("p", {}, el("button", {type: "submit"}, "Save bench result")), msg);
+  form.addEventListener("submit", async e => {
+    e.preventDefault(); const body = Object.fromEntries(new FormData(form));
+    try { const r = await fetch("/api/bench", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)}), j = await r.json(); if (!r.ok) throw new Error(j.error); msg.textContent = "Saved " + j.id; await renderRuns(); await tests(); }
+    catch (err) { msg.textContent = "Not saved: " + err.message; }
+  });
+  v.append(el("div", {class: "card"}, el("h2", {}, "Manual bench tests"), b.phones.length ? table([{t: "Phone"}, {t: "Last result"}, {t: "Tries", n: 1}, {t: "When"}, {t: "Last passing commit"}, {t: "Flag"}], b.phones.map(p => el("tr", {}, el("td", {}, p.phone_model), el("td", {}, tag(p.last_result === "pass" ? "PASS" : p.last_result === "fail" ? "FAIL" : "WARN"), " ", p.last_result), el("td", {class: "n"}, p.tries), el("td", {}, ago(p.last_time)), el("td", {}, p.last_pass_commit ? el("code", {}, shortSha(p.last_pass_commit)) : "-"),
+    el("td", {}, p.regression ? [tag("FAIL"), " worse than the previous try" + (p.regression_commits && (p.regression_commits.from || p.regression_commits.to) ? ` (${shortSha(p.regression_commits.from)} → ${shortSha(p.regression_commits.to)})` : "")] : "")))) : el("p", {class: "mut"}, "No bench tests recorded yet."),
+    b.entries.length ? el("div", {}, el("h3", {}, "Log"), table([{t: "When"}, {t: "Phone"}, {t: "Result"}, {t: "Notes"}], b.entries.slice(0, 30).map(e => el("tr", {}, el("td", {}, when(e.time)), el("td", {}, e.phone_model), el("td", {}, tag(e.result === "pass" ? "PASS" : e.result === "fail" ? "FAIL" : "WARN"), " ", e.result), el("td", {}, el("pre", {}, e.notes))))) ) : null,
+    el("h3", {}, "Record a test"), form));
+}
+$("pov").addEventListener("click", () => { setPanel("pov"); overview(); });
+$("phw").addEventListener("click", hardware);
+$("pts").addEventListener("click", tests);
 
 async function compare() {
   $("cmsg").textContent = "";

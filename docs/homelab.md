@@ -120,3 +120,7 @@ falling back to the file's modification time. The page shows trends over time, o
 diffs two runs of the same kind (stage progress, signature counts, new and resolved failures, spec items whose status changed).
 It listens on this machine only unless you pass `--host`; it has no login and shows raw log lines, so keep it off untrusted networks.
 It uses only the Python standard library and loads nothing from the internet.
+
+The overview rolls every panel up into one health level. Hardware and environment health (from the doctor, with history), test history
+with regression flags between commits, and manual phone bench tests (`oran-homelab bench`) are described in
+[dashboard-plugins.md](dashboard-plugins.md).

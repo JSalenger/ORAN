@@ -1,0 +1,9 @@
+{
+  "kind": "bench_test",
+  "generated_at": "2026-12-19T18:04:00Z",
+  "phone_model": "iPhone 15",
+  "result": "pass",
+  "notes": "Data works with APN internet.",
+  "commit": "55555555a1b2c3d4e5f60718293a4b5c6d7e8f90",
+  "band": "n78"
+}

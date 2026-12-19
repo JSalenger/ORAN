@@ -84,3 +84,40 @@ them, so a panel never writes HTML.
 
 `/api/overview`, `/api/panel?id=<panel id>` (status plus widgets), `/api/panel-schema`. The older `/api/runs`, `/api/run`,
 `/api/diff` and `/api/trend` stay for the Runs page.
+
+## Built-in panels
+
+Python plugins in `tools/homelab/oran_homelab/plugins/`:
+
+| file | panels (area) | fed by |
+|---|---|---|
+| `hardware.py` | SDR / SoapySDR (radio), GPSDO and clock lock (clock), host CPU and timing (host), config and authorisation (host), Open5GS services (core), IP forwarding and NAT (core) | `oran-homelab doctor --json` |
+| `tests.py` | CI attach, soak runs, fuzz results, manual bench tests (tests) | `oran-homelab trace --json`, `oran-soak --json`, `oran_soak.fuzz --into`, bench records |
+
+Run the doctor on a timer (cron or a systemd timer) so the hardware panels have a history: each check shows its last 30
+results, and a check that changes state three or more times is marked flapping (usually a loose cable, USB renegotiation
+or a service restarting). The doctor reads what the host can see. It does not read live B210 underrun or overflow counters.
+
+### Test history and regression flags
+
+`trace --json`, `oran-soak --json` and the fuzz importer now write `suite` (`ci_attach`, `soak`, `fuzz`), `generated_at` and
+`commit` (`GITHUB_SHA`, else the checkout's `git rev-parse HEAD`). Older files without them still load: the suite is guessed
+from the content and the time falls back to the file's modification time, but they cannot name commits.
+
+A run is flagged as a regression when the run before it in the same suite was better: it passed and now fails, fewer attach
+stages were reached, soak attach success fell by more than 5 points, median throughput fell by more than 30 percent, or a
+failure signature appeared that was not there before. The flag names the commits it happened between. If both runs are on the
+same commit the result is flagged flaky instead, since the code did not change.
+
+### Manual bench tests
+
+`oran-homelab bench --phone "Pixel 8" --result pass --notes "n78, 38 Mbit/s down"` (result is pass, partial or fail; the
+commit defaults to this checkout's HEAD), or the form at the bottom of the dashboard's Test history page. Both write
+`<runs folder>/bench/bench-<time>-<phone>.json`, the only place the dashboard writes. The POST endpoint accepts only
+`application/json` from the dashboard's own origin. A phone whose latest try is worse than its previous one is flagged.
+
+### Try it without hardware
+
+`python3 tools/homelab/tests/make_demo_data.py` regenerates a week of sample runs (the attach runs are real tracer output;
+the rest is invented to trigger every flag). Then `python3 -m oran_homelab dashboard --data tools/homelab/tests/fixtures/dashboard`.
+Copy the folder first if you want to try the bench form, since saving writes into it.

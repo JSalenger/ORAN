@@ -10,6 +10,8 @@ import os
 import re
 import sys
 
+from .meta import stamp
+
 SUMMARY = re.compile(r"SUMMARY: (\w+Sanitizer): (.+)")
 ARTIFACT = re.compile(r"(?:Test unit written to|artifact_prefix='[^']*'; Test unit written to) (\S+)")
 RUNTIME = re.compile(r"(\S+\.(?:cpp|h|c)):(\d+):\d+: runtime error: (.+)")
@@ -55,6 +57,7 @@ def main(argv=None) -> int:
     found = [f for l in a.logs for f in parse_log(l)]
     reg = json.load(open(a.into)) if a.into and os.path.exists(a.into) else {"failures": []}
     merge(reg, found)
+    stamp(reg, "fuzz")
     out = json.dumps(reg, indent=2)
     if a.into:
         open(a.into, "w").write(out)
