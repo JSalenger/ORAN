@@ -301,6 +301,12 @@ def cmd_selftest(args, cfg, ctx) -> int:
 
 def cmd_dashboard(args, cfg, ctx) -> int:
     """Serves the diagnostics dashboard over a folder of tool JSON outputs (trace/doctor/soak/spec-coverage)."""
+    if getattr(args, "snapshot", None):
+        from . import demo
+        return demo.write_snapshot(args.snapshot)
+    if getattr(args, "demo", False):
+        from . import demo
+        return demo.serve_demo(args.host, args.port)
     from . import dashboard
     return dashboard.serve(os.path.expanduser(args.data), args.host, args.port)
 
@@ -324,6 +330,8 @@ def main(argv=None, host=None) -> int:
     p.add_argument("--data", default=os.path.join(OUT_DIR, "runs"), help="dashboard: folder of tool JSON outputs to show")
     p.add_argument("--host", default="127.0.0.1", help="dashboard: address to listen on (default this machine only)")
     p.add_argument("--port", type=int, default=8765, help="dashboard: port")
+    p.add_argument("--demo", action="store_true", help="dashboard: replay a recorded CI attach and a simulated soak run (no hardware needed)")
+    p.add_argument("--snapshot", metavar="FILE", help="dashboard: write the demo as one self-contained HTML file and exit")
     p.add_argument("--dry-run", action="store_true", help="print the privileged commands instead of running them")
     args = p.parse_args(argv)
     if args.command == "dashboard":  # needs no homelab.toml
