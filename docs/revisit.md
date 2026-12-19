@@ -26,8 +26,7 @@ when you defer something, remove it when it is done. Links point at the OCUDU fo
 
 ### SIB13 and SIB14 (sidelink) ASN.1
 
-- Sidelink SIBs were left out of the SIB work. Revisit if sidelink matters. Owner of the SIB work: the SIB10 to 18
-  thread.
+- Needs real sidelink V2X ASN.1 types generated in OCUDU first. Revisit if sidelink matters.
 
 ### SP and TCI activation MAC CEs
 
@@ -37,13 +36,15 @@ when you defer something, remove it when it is done. Links point at the OCUDU fo
 
 ### RRC Release cellReselectionPriorities
 
-- The RRC Release does not carry `cellReselectionPriorities`. Revisit when idle-mode cell reselection tuning is needed.
+- The RRC Release does not carry `cellReselectionPriorities`. Verify with a phone on a bench, when idle-mode cell
+  reselection tuning is needed.
 
 ## Never run, or not run at scale
 
-- **Soak test:** the BSR discard behaviour from the soak run should be rerun on a bigger machine. The sandbox has a
-  few CPU cores only.
-- **Full attach:** the end-to-end attach with Open5GS and srsUE has never been run.
+- **Soak test:** the "Payload pool is empty" BSR discards are likely CPU starvation on the 4-core sandbox. Rerun the
+  soak on a bigger machine.
+- **Full attach:** the end-to-end attach with Open5GS and srsUE over ZMQ has never been run (the cloud sandbox has no
+  MongoDB or Docker), so the tracer stages after NG Setup are untuned.
 - **Hardware:** every hardware path is untested on a USRP B210 and on a real phone. That includes the B210 doctor and
   the homelab bundle in [PR 1](https://github.com/JSalenger/ORAN/pull/1).
 - **Core and UE interop:** all OCUDU PRs from the spec-gap work (4, 7, 8, 10, 13, 15, 16, 17) were tested in unit
@@ -57,3 +58,8 @@ when you defer something, remove it when it is done. Links point at the OCUDU fo
   ([PR 17](https://github.com/JSalenger/ocudu/pull/17)). The GBR notify reports every flow of the DRB without checking
   what the AMF asked for ([PR 16](https://github.com/JSalenger/ocudu/pull/16)).
 - OCUDU's own CU-UP and DU never send the messages that PRs 13 to 17 handle, so those paths are only reached by tests.
+
+## Other
+
+- The `ORAN_READ_TOKEN` secret on the ocudu repo is still to be added by Jon.
+- A patent and standards-licensing review needs a lawyer.
