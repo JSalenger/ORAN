@@ -8,7 +8,8 @@
 #   OCUDU_DIR=../../ocudu docker compose -f compose.yml --profile b210 up        # real B210
 #   OCUDU_DIR=../../ocudu GNB_CONFIG=/path/to/zmq.yml docker compose -f compose.yml --profile zmq up
 #
-# Soapy radios are not supported: the OCUDU fork has no SoapySDR driver.
+# SoapySDR: ENABLE_SOAPY=On passes -DENABLE_SOAPY=On to the gNB build. It needs ocudu PR 12 merged and the
+# SoapySDR packages in the fork's Dockerfile (see the comment on the gnb build args).
 
 services:
   tools:
@@ -54,6 +55,10 @@ services:
       dockerfile: docker/Dockerfile
       args:
         COMPONENT: gnb
+        # Set ENABLE_SOAPY=On once ocudu PR 12 (experimental SoapySDR radio) has merged AND the fork's
+        # docker/Dockerfile installs libsoapysdr-dev (build) and libsoapysdr (runtime); until then the
+        # option is silently ignored by CMake.
+        EXTRA_CMAKE_ARGS: -DENABLE_SOAPY=${ENABLE_SOAPY:-Off}
     privileged: true # USB access for the B210
     cap_add: [SYS_NICE, SYS_PTRACE]
     configs:

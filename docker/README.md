@@ -16,7 +16,7 @@ docker compose --profile b210 up --build               # core + gNB on a B210
 
 ## Limits (untested on hardware)
 
-- No SoapySDR: the OCUDU fork has no Soapy radio driver, so there is no Soapy option here.
+- SoapySDR is optional and experimental: `ENABLE_SOAPY=On docker compose ... build gnb` passes `-DENABLE_SOAPY=On`. It only takes effect once ocudu PR 12 has merged and the fork's `docker/Dockerfile` installs `libsoapysdr-dev` and the runtime library. Untested.
 - SIMs: the core image reads subscribers from `SUBSCRIBER_DB` (a CSV, default the fork's example), not from
   `homelab.toml`. Edit that CSV to match your SIMs.
 - The gNB image compiles UHD and OCUDU from source: expect a long first build.
