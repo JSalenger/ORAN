@@ -319,7 +319,7 @@ def pcap_events(packets: list[pcapread.Packet]) -> list[dict]:
             labels = [s for s in m["subpdus"] if s in ("CCCH", "ContentionResolution", "TimingAdvance")]
             if not labels:
                 continue
-            name = {"CCCH": "Msg3 (CCCH SDU)", "ContentionResolution": "Msg4 (contention resolution)", "TimingAdvance": "Timing advance command"}[labels[0]]
+            name = {"CCCH": "Msg3 (CCCH SDU)" if m["uplink"] else "DL CCCH PDU (RRC setup)", "ContentionResolution": "Msg4 (contention resolution)", "TimingAdvance": "Timing advance command"}[labels[0]]
             ev.append({"t": pk.t, "src": "pcap", "layer": "MAC", "label": name, "frm": "UE" if m["uplink"] else "DU", "to": "DU" if m["uplink"] else "UE", "kind": "msg",
                        "rnti": m["rnti"], "ids": {} if m["du_ue"] is None else {"mac:du": m["du_ue"]}, "kv": {"c-rnti": m["rnti"]} if m["rnti"] else {}})
     return ev
