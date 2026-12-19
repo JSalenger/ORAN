@@ -17,6 +17,8 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+from . import panels as pn
+
 SPEC, REGISTER, DOCTOR, LADDER = "spec_coverage", "failure_register", "doctor", "attach_ladder"
 MAX_FILE_BYTES = 64 * 1024 * 1024
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dashboard_static")
@@ -45,6 +47,16 @@ def _iso(ts: float) -> str:
 def _doc_time(kind: str, doc: dict, mtime: float) -> str:
     t = doc.get("source", {}).get("date") if kind == SPEC else doc.get("generated_at")
     return t if isinstance(t, str) and t else _iso(mtime)
+
+
+def _generic_time(doc) -> str | None:
+    if not isinstance(doc, dict):
+        return None
+    src = doc.get("source")
+    for t in (doc.get("generated_at"), doc.get("time"), src.get("date") if isinstance(src, dict) else None):
+        if isinstance(t, str) and t:
+            return t
+    return None
 
 
 def spec_rows(doc: dict) -> list[dict]:
@@ -91,6 +103,7 @@ class Store:
 
     def __init__(self, root: str):
         self.root = os.path.abspath(root)
+        self._cache: dict = {}
 
     def scan(self) -> list[dict]:
         runs = []
@@ -115,6 +128,36 @@ class Store:
                                  "label": doc.get("label") or (doc.get("source", {}).get("branch") if kind == SPEC else "") or ""})
         runs.sort(key=lambda r: (r["time"], r["id"]))
         return runs
+
+    def documents(self) -> list[pn.Run]:
+        """Every JSON document in the folder (not only the three classic kinds), oldest first, for the panels."""
+        runs, seen = [], set()
+        for dirpath, dirs, files in os.walk(self.root):
+            dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+            for name in sorted(files):
+                if not name.endswith(".json") or name.endswith(".panel.json"):
+                    continue
+                path = os.path.join(dirpath, name)
+                try:
+                    st = os.stat(path)
+                    if st.st_size > MAX_FILE_BYTES:
+                        continue
+                    key = (path, st.st_mtime_ns, st.st_size)
+                    if key not in self._cache:
+                        with open(path, encoding="utf-8") as f:
+                            self._cache[key] = json.load(f)
+                    doc = self._cache[key]
+                    seen.add(key)
+                except (OSError, ValueError):
+                    continue
+                t = _generic_time(doc)
+                runs.append(pn.Run(os.path.relpath(path, self.root).replace(os.sep, "/"), t if isinstance(t, str) and t else _iso(st.st_mtime), doc, path))
+        self._cache = {k: v for k, v in self._cache.items() if k in seen}  # forget superseded versions of files
+        runs.sort(key=lambda r: (r.time, r.id))
+        return runs
+
+    def context(self) -> pn.Context:
+        return pn.Context(self.root, self.documents())
 
     def load(self, run_id: str) -> tuple[str, dict] | None:
         # Only ids that the scan produced are accepted, so a request can never name an arbitrary path.
@@ -197,7 +240,9 @@ def trend(store: Store, kind: str) -> list[dict]:
 _RUN_ID = re.compile(r"^[\w.\- /]+\.json$")
 
 
-def make_handler(store: Store):
+def make_handler(store: Store, plugin_dirs: list[str] | None = None):
+    plugin_dirs = plugin_dirs or []
+
     class Handler(BaseHTTPRequestHandler):
         server_version = "oran-dashboard"
 
@@ -207,7 +252,7 @@ def make_handler(store: Store):
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'")
+            self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'")
             self.end_headers()
             self.wfile.write(body)
 
@@ -220,6 +265,24 @@ def make_handler(store: Store):
             if url.path in ("/", "/index.html"):
                 with open(os.path.join(STATIC_DIR, "index.html"), "rb") as f:
                     return self._send(200, f.read(), "text/html; charset=utf-8")
+            if url.path.startswith("/static/"):
+                name = url.path[len("/static/"):]
+                ctype = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8"}.get(os.path.splitext(name)[1])
+                path = os.path.join(STATIC_DIR, name)
+                if ctype and re.fullmatch(r"[\w.\-]+", name) and os.path.isfile(path):
+                    with open(path, "rb") as f:
+                        return self._send(200, f.read(), ctype)
+                return self._json({"error": "not found"}, 404)
+            # Panels are re-discovered on every request, so a dropped-in plugin shows up on reload.
+            if url.path == "/api/overview":
+                return self._json(pn.build_registry(store.root, plugin_dirs).overview(store.context()))
+            if url.path == "/api/panel":
+                reg = pn.build_registry(store.root, plugin_dirs)
+                if not reg.get(q.get("id", "")):
+                    return self._json({"error": "unknown panel"}, 404)
+                return self._json(next(p for p in reg.evaluate(store.context(), with_view=q["id"]) if p["id"] == q["id"]))
+            if url.path == "/api/panel-schema":
+                return self._json(pn.load_schema())
             if url.path == "/api/runs":
                 return self._json({"root": store.root, "runs": store.scan()})
             if url.path == "/api/run":
@@ -250,15 +313,15 @@ def make_handler(store: Store):
     return Handler
 
 
-def make_server(root: str, host: str = "127.0.0.1", port: int = 8765) -> ThreadingHTTPServer:
-    return ThreadingHTTPServer((host, port), make_handler(Store(root)))
+def make_server(root: str, host: str = "127.0.0.1", port: int = 8765, plugin_dirs: list[str] | None = None) -> ThreadingHTTPServer:
+    return ThreadingHTTPServer((host, port), make_handler(Store(root), plugin_dirs))
 
 
-def serve(root: str, host: str, port: int) -> int:
+def serve(root: str, host: str, port: int, plugin_dirs: list[str] | None = None) -> int:
     if not os.path.isdir(root):
         print(f"{root} is not a folder. Put tool JSON outputs there (trace --json, doctor --json, spec_coverage scan --json, oran-soak --json).", file=sys.stderr)
         return 2
-    srv = make_server(root, host, port)
+    srv = make_server(root, host, port, plugin_dirs)
     shown = f"http://{host}:{srv.server_address[1]}/"
     n = len(Store(root).scan())
     print(f"Dashboard on {shown} reading {n} run(s) from {os.path.abspath(root)} (Ctrl-C to stop).")

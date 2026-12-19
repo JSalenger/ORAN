@@ -1,5 +1,7 @@
 """Panel for `oran-homelab ladder --json`: per-UE attach ladder, with the stage and cause where an attach failed."""
 
+from urllib.parse import quote
+
 from oran_homelab.panels import FAIL, INFO, OK, UNKNOWN, Panel, Status
 
 
@@ -37,7 +39,7 @@ class AttachLadder(Panel):
                  (u.get("why") or [""])[0][:160]] for u in doc["ues"]]
         out.append({"type": "table", "title": "UEs", "columns": ["UE", "Outcome", "Messages", "Why"], "rows": rows})
         for u in doc["ues"]:
-            out.append({"type": "image", "title": u["name"], "src": f"/api/ladder.svg?id={run.id}&ue={u['index']}", "alt": f"Message ladder for {u['name']}"})
+            out.append({"type": "image", "title": u["name"], "src": f"/api/ladder.svg?id={quote(run.id)}&ue={u['index']}", "alt": f"Message ladder for {u['name']}"})
         return out
 
 

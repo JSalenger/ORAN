@@ -118,7 +118,7 @@ class Http(Fixture):
     def test_index_and_headers(self):
         code, h, body = self.get("/")
         self.assertEqual(code, 200)
-        self.assertIn(b"ORAN diagnostics", body)
+        self.assertIn(b"ORAN homelab", body)
         self.assertIn("default-src 'self'", h["Content-Security-Policy"])
 
     def test_runs_run_diff_trend(self):
