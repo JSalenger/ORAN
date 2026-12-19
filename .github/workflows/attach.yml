@@ -36,6 +36,9 @@ jobs:
           ref: ${{ inputs.ocudu_ref || 'dev' }}
           path: ocudu
 
+      - name: Keep .git out of the build context (a stable context lets the Docker layer cache hit)
+        run: echo ".git" >> ocudu/.dockerignore
+
       - name: Enable SCTP (needed for the NG interface)
         run: |
           sudo apt-get update
@@ -91,6 +94,7 @@ jobs:
           show() { echo "::group::$1"; shift; "$@" 2>&1 | cut -c1-240; echo; echo "::endgroup::"; }
           show "ue.stdout.log" grep -v "real-time priority" ue.stdout.log
           show "ue.log (no PDCCH noise)" sh -c 'grep -v "PDCCH\|Discarded" ue.log | head -150'
+          show "ue.log (NAS, RRC, warnings, errors)" sh -c 'grep -E "NAS5G|RRC-NR|\[(W|E)\]" ue.log | head -200'
           show "ue_ip.log" cat ue_ip.log
           show "ping.log" cat ping.log
           show "gnb.stdout.log" cat gnb.stdout.log

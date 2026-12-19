@@ -214,3 +214,14 @@ class RealLogs(unittest.TestCase):
         y = render_gnb(good_cfg(), zmq=True)
         self.assertIn("tx_gain: 0\n", y)
         self.assertNotIn("otw_format", y)
+
+    def test_attach_that_never_asks_for_a_pdu_session(self):
+        from oran_homelab import trace as t
+        lines = self.fixture("gnb_attach_no_pdu_session.log") + self.fixture("core_attach_no_pdu_session.log")
+        r = t.analyse(lines)
+        reached = {s: ok for s, _, ok in r.stages}
+        self.assertTrue(reached["ics_response"])
+        self.assertEqual(r.stopped_before, "pdu_session_setup_request")
+        self.assertIn("no_pdu_session_request", r.signatures)
+        # The AMF logs "connection refused" when the gNB is shut down; that is not a failed SCTP connection.
+        self.assertNotIn("sctp_failed", r.signatures)
