@@ -13,3 +13,9 @@ OCUDU's `apps/helpers/metrics/json_generators/du_high/scheduler.cpp` writes (`ce
 for one UE that is healthy for six reports and then degrades (SNR drops below 0 dB, BLER rises, Msg3 failures and scheduler
 errors start). The live monitor tests use it with `gnb_attach_ok.log`. Replace it with a real capture once a gNB has run with
 `metrics.enable_json: true`.
+
+`gnb_metrics_ci_attach.jsonl` is a REAL recording: the metrics the OCUDU gNB pushed over its remote-control WebSocket during the
+CI attach job (ZMQ radio, one srsUE, 5 pings), one JSON message per line. The first line is the server's reply to
+`metrics_subscribe`; the rest are DU and scheduler reports. Things it shows that the synthetic file does not: RSRP is exactly
+0.0 dBFS on the virtual radio, `pusch_snr_db` and `pusch_rsrp_db` are absent/-99.9 in reports with no uplink traffic, and
+per-report block counts are too small for a BLER (under 10).

@@ -69,7 +69,7 @@ class Monitor:
         self.events: deque = deque(maxlen=max_events)
         self.alerts: dict[str, dict[str, Any]] = {}
         self.cells: dict[int, dict] = {}
-        self.gnb: dict[str, Any] = {"ng_setup": None, "log_lines": 0, "metrics_reports": 0, "last_log": None, "last_metrics": None, "last_log_ts": "", "last_metrics_ts": ""}
+        self.gnb: dict[str, Any] = {"ng_setup": None, "f1_up": None, "feed": "", "log_lines": 0, "metrics_reports": 0, "last_log": None, "last_metrics": None, "last_log_ts": "", "last_metrics_ts": ""}
         self.seq = 0
         self.history = history
         self._cell_prev: dict[int, dict] = {}
@@ -175,6 +175,12 @@ class Monitor:
         return self.feed_metrics(doc)
 
     def feed_metrics(self, doc) -> bool:
+        du_high = doc.get("du", {}).get("du_high") if isinstance(doc, dict) and isinstance(doc.get("du"), dict) else None
+        if isinstance(du_high, dict) and isinstance(du_high.get("f1ap"), dict):
+            with self.lock:  # the DU report: F1 link state to the CU
+                up = bool(du_high["f1ap"].get("connected"))
+                self.gnb["f1_up"] = up
+                self._set_alert("f1_down", "bad", "F1 link between DU and CU is down", "Check the CU-CP is running and the F1-C address matches.", active=not up, ts=str(doc.get("timestamp", "")))
         found = list(_find_cells(doc))
         if not found:
             return False
@@ -207,7 +213,10 @@ class Monitor:
         def bler(ok, nok):
             return round(100.0 * nok / (ok + nok), 1) if ok + nok >= th["bler_min_samples"] else None
 
-        m = {"ts": ts, "rsrp": um.get("pusch_rsrp_db"), "snr": um.get("pusch_snr_db"), "pucch_snr": um.get("pucch_snr_db"), "cqi": um.get("cqi"),
+        rsrp = um.get("pusch_rsrp_db")
+        if isinstance(rsrp, (int, float)) and rsrp <= -99.9:
+            rsrp = None  # OCUDU clamps to -99.9 when it has no PUSCH measurement in the period (seen in the first real CI capture)
+        m = {"ts": ts, "rsrp": rsrp, "snr": um.get("pusch_snr_db"), "pucch_snr": um.get("pucch_snr_db"), "cqi": um.get("cqi"),
              "dl_mcs": um.get("dl_mcs"), "ul_mcs": um.get("ul_mcs"), "dl_brate": float(um.get("dl_brate", 0) or 0), "ul_brate": float(um.get("ul_brate", 0) or 0),
              "dl_bler": bler(dl_ok, dl_nok), "ul_bler": bler(ul_ok, ul_nok), "dl_tb": dl_ok + dl_nok, "ul_tb": ul_ok + ul_nok, "ta_ns": um.get("ta_ns"), "phr": um.get("last_phr"),
              "dl_ri": um.get("dl_ri"), "bsr": um.get("bsr")}
@@ -237,7 +246,7 @@ class Monitor:
         pci = int(cm.get("pci", 0))
         prev = self._cell_prev.get(pci, {})
         self._cell_prev[pci] = dict(cm)
-        self.cells[pci] = {"pci": pci, "ts": ts, **{k: cm.get(k) for k in ("error_indication_count", "average_latency", "max_latency", "failed_dl_pdcch", "failed_ul_pdcch",
+        c = self.cells[pci] = {"pci": pci, "ts": ts, **{k: cm.get(k) for k in ("error_indication_count", "average_latency", "max_latency", "failed_dl_pdcch", "failed_ul_pdcch",
                                                                                  "msg3_nof_ok", "msg3_nof_nok", "msg3_nof_dtx", "total_prach_preambles", "late_dl_harqs", "late_ul_harqs")}}
         # The counters are cumulative in a run, so only growth between two reports is an alert.
         for key, title, hint in (("error_indication_count", "Scheduler error indications", "The MAC reported errors to the scheduler: usually the radio falling behind (USB, CPU governor)."),
@@ -277,7 +286,7 @@ class Monitor:
                 ues.append(d)
             alerts = sorted(self.alerts.values(), key=lambda a: (not a["active"], a["severity"] != "bad", -a["last"]))
             g = self.gnb
-            return {"gnb": {"ng_setup": g["ng_setup"], "log_lines": g["log_lines"], "metrics_reports": g["metrics_reports"],
+            return {"gnb": {"ng_setup": g["ng_setup"], "f1_up": g["f1_up"], "feed": g["feed"], "log_lines": g["log_lines"], "metrics_reports": g["metrics_reports"],
                             "log_age_s": None if g["last_log"] is None else round(self.clock() - g["last_log"], 1),
                             "metrics_age_s": None if g["last_metrics"] is None else round(self.clock() - g["last_metrics"], 1),
                             "last_log_ts": g["last_log_ts"], "last_metrics_ts": g["last_metrics_ts"]},
@@ -357,14 +366,48 @@ class Tailer:
         self._stop.set()
 
 
-def start_live(gnb_log: str | None, metrics_json: str | None, replay: bool = False, monitor: Monitor | None = None) -> tuple[Monitor, list[Tailer]]:
+def start_live(gnb_log: str | None, metrics_json: str | None, replay: bool = False, monitor: Monitor | None = None, metrics_ws: tuple[str, int] | None = None) -> tuple[Monitor, list]:
     """Attach tailers to a Monitor. With replay the files are read from their start (to review a finished run)."""
     mon = monitor or Monitor()
-    tailers = []
+    tailers: list[Any] = []
     if gnb_log:
         tailers.append(Tailer(gnb_log, mon.feed_log, from_start=replay))
     if metrics_json:
         tailers.append(Tailer(metrics_json, mon.feed_metrics_line, from_start=replay))
+    if metrics_ws:
+        from .wsclient import MetricsFeed
+
+        def state(text: str):
+            with mon.lock:
+                mon.gnb["feed"] = text
+        tailers.append(MetricsFeed(metrics_ws[0], metrics_ws[1], mon.feed_metrics_line, on_state=state))
     for t in tailers:
         t.start()
     return mon, tailers
+
+
+def replay_files(gnb_log: str | None, metrics_json: str | None, monitor: Monitor | None = None) -> Monitor:
+    """Feed whole files through a Monitor, log first and then the metrics, with no threads (for summaries and CI)."""
+    mon = monitor or Monitor()
+    for path, feed in ((gnb_log, mon.feed_log), (metrics_json, mon.feed_metrics_line)):
+        if path:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                for line in f:
+                    feed(line)
+    return mon
+
+
+def format_summary(snap: dict) -> str:
+    g = snap["gnb"]
+    out = [f"AMF link: {g['ng_setup']}   F1 link: {g['f1_up']}   log lines: {g['log_lines']}   metrics reports: {g['metrics_reports']}"]
+    for u in snap["ues"]:
+        m = u["metrics"] or {}
+        out.append(f"UE {u['ue']} rnti={u['rnti'] if u['rnti'] is None else hex(u['rnti'])} state={u['state']} pdu_session={u['pdu_session']} "
+                   f"snr={m.get('snr')} rsrp={m.get('rsrp')} cqi={m.get('cqi')} dl_bler={m.get('dl_bler')} ul_bler={m.get('ul_bler')} "
+                   f"dl={m.get('dl_brate')} bit/s ul={m.get('ul_brate')} bit/s")
+    if not snap["ues"]:
+        out.append("No UE seen.")
+    active = [a for a in snap["alerts"] if a["active"]]
+    out.append(f"Alerts ({len(active)} active):" if active else "No active alerts.")
+    out += [f"  [{a['severity']}] {a['title']}: {a['detail']}" for a in active]
+    return "\n".join(out)
