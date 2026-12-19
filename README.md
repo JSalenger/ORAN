@@ -45,3 +45,5 @@ Apache License 2.0. See [LICENSE](LICENSE).
 ## Homelab
 
 See [docs/homelab.md](docs/homelab.md) for the USRP B210 setup doctor and one-command Open5GS + OCUDU bundle.
+
+See [docs/attach-ladder.md](docs/attach-ladder.md) for the per-UE attach ladder built from the gNB pcaps and logs.

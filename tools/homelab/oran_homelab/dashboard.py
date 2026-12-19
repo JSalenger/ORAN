@@ -4,6 +4,7 @@ Reads three kinds of file (detected from content, so file names do not matter):
   - spec coverage     `python -m spec_coverage scan --json`   (keys: source, items, summary)
   - failure register  `oran-homelab trace --json`, `oran-soak --json`, fuzz importer output (keys: stages / signatures / failures)
   - doctor            `oran-homelab doctor --json`            (key: kind == "doctor")
+  - attach ladder     `oran-homelab ladder --json`            (key: kind == "attach_ladder")
   - bench test        a manual phone test (key: kind == "bench_test"), recorded from the page or `oran-homelab bench`
 Standard library only. Binds to 127.0.0.1 unless told otherwise. The folder is only read, except that bench records are
 written to its `bench/` subfolder.
@@ -21,7 +22,7 @@ from urllib.parse import parse_qs, urlparse
 from . import history
 from . import panels as pn
 
-SPEC, REGISTER, DOCTOR, BENCH = "spec_coverage", "failure_register", "doctor", history.BENCH
+SPEC, REGISTER, DOCTOR, BENCH, LADDER = "spec_coverage", "failure_register", "doctor", history.BENCH, "attach_ladder"
 MAX_FILE_BYTES = 64 * 1024 * 1024
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dashboard_static")
 # Statuses that count as "the stack has this feature", used for coverage percentages.
@@ -33,6 +34,8 @@ def classify(doc) -> str | None:
         return None
     if doc.get("kind") == BENCH and isinstance(doc.get("phone_model"), str):
         return BENCH
+    if doc.get("kind") == LADDER and isinstance(doc.get("ues"), list):
+        return LADDER
     if doc.get("kind") == DOCTOR and isinstance(doc.get("results"), list):
         return DOCTOR
     if isinstance(doc.get("items"), list) and isinstance(doc.get("source"), dict):
@@ -88,6 +91,9 @@ def headline(kind: str, doc: dict) -> dict:
         return {"message_implemented_pct": round(100 * have / tot, 1) if tot else None, "items": len(doc["items"])}
     if kind == BENCH:
         return {"phone_model": doc.get("phone_model"), "result": doc.get("result")}
+    if kind == LADDER:
+        s = doc.get("summary") or {}
+        return {"ues": s.get("ues", 0), "complete": s.get("complete", 0), "failed": s.get("failed", 0)}
     if kind == DOCTOR:
         n = {s: sum(r.get("status") == s for r in doc["results"]) for s in ("PASS", "WARN", "FAIL")}
         return {"pass": n["PASS"], "warn": n["WARN"], "fail": n["FAIL"]}
@@ -189,6 +195,10 @@ def detail(kind: str, doc: dict) -> dict:
         return {"kind": kind, "results": doc["results"]}
     if kind == BENCH:
         return {"kind": kind, **{k: doc.get(k) for k in ("phone_model", "result", "notes", "commit", "band", "radio", "generated_at")}}
+    if kind == LADDER:  # events stay server side: the page shows each UE as an SVG from /api/ladder.svg
+        return {"kind": kind, "summary": doc.get("summary") or {}, "sources": doc.get("sources") or {}, "setup_failures": doc.get("setup_failures") or [],
+                "clock_offset_s": doc.get("clock_offset_s"),
+                "ues": [{k: u.get(k) for k in ("index", "name", "ids", "outcome", "why", "evidence", "stages", "messages", "duration_s", "linked_by")} for u in doc["ues"]]}
     sigs = [{"id": k, "count": v.get("count", 0), "hint": v.get("hint", ""), "example": v.get("example", "")}
             for k, v in (doc.get("signatures") or {}).items()]
     sigs.sort(key=lambda s: -s["count"])
@@ -298,6 +308,13 @@ def make_handler(store: Store, plugin_dirs: list[str] | None = None, routes=(), 
             if url.path == "/api/run":
                 got = store.load(q.get("id", "")) if _RUN_ID.match(q.get("id", "")) else None
                 return self._json({"id": q["id"], **detail(*got)}) if got else self._json({"error": "unknown run"}, 404)
+            if url.path == "/api/ladder.svg":
+                got = store.load(q.get("id", "")) if _RUN_ID.match(q.get("id", "")) else None
+                ue = next((u for u in got[1].get("ues", []) if str(u.get("index")) == q.get("ue")), None) if got and got[0] == LADDER else None
+                if not ue:
+                    return self._json({"error": "unknown run or UE"}, 404)
+                from .ladder_svg import render_ue
+                return self._send(200, render_ue(got[1], ue).encode(), "image/svg+xml")
             if url.path == "/api/diff":
                 ga = store.load(q.get("a", "")) if _RUN_ID.match(q.get("a", "")) else None
                 gb = store.load(q.get("b", "")) if _RUN_ID.match(q.get("b", "")) else None

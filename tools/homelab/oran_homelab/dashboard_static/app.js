@@ -69,6 +69,7 @@ function widget(w) {
     case "table": return el("div", {class: "card"}, w.title ? el("h2", {}, w.title) : null, table((w.columns || []).map(t => ({t})), (w.rows || []).map(r => el("tr", {}, r.map(c => el("td", {}, cell(c)))))));
     case "list": return el("div", {class: "card"}, w.title ? el("h2", {}, w.title) : null, el("ul", {class: "items"}, (w.items || []).map(i => el("li", {}, el("code", {}, i)))));
     case "series": return el("div", {class: "card"}, trendChart((w.points || []).map(p => ({time: p.t, v: p.v})), "v", w.title || "Trend", x => x + (w.unit || "")));
+    case "image": return el("div", {class: "card"}, w.title ? el("h2", {}, w.title) : null, el("img", {src: w.src, alt: w.alt || "", style: "max-width:100%;height:auto"}));
   }
   return el("p", {class: "mut"}, "Unknown widget " + w.type);
 }
