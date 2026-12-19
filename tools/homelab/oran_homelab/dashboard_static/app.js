@@ -52,7 +52,12 @@ async function overviewPage(page) {
 }
 
 function cell(c) {
-  if (c && typeof c === "object") return el("span", {class: c.level ? "tag " + c.level : ""}, c.text);
+  if (c && typeof c === "object") {
+    // href is optional and only http(s) or in-dashboard (#/...) links are followed; anything else renders as plain text.
+    const ok = typeof c.href === "string" && /^(https?:\/\/|#\/)/i.test(c.href);
+    const inner = el("span", {class: c.level ? "tag " + c.level : ""}, c.text);
+    return ok ? el("a", Object.assign({href: c.href}, c.href[0] === "#" ? {} : {target: "_blank", rel: "noopener noreferrer"}), inner) : inner;
+  }
   return c == null ? "" : String(c);
 }
 
