@@ -1,6 +1,6 @@
 """Minimal WebSocket client (RFC 6455, text frames only) for the gNB's remote-control metrics feed.
 
-OCUDU does not write JSON metrics to a file. With `remote_control: {enabled: true, enable_metrics_subscription: true}`
+OCUDU does not write JSON metrics to a file. With `remote_control: {enabled: true}`
 (default port 8001) and `metrics: {enable_json: true}`, it pushes one JSON text message per report to every client that sent
 `{"cmd": "metrics_subscribe"}`. Standard library only, so the homelab tools need no extra packages.
 """

@@ -381,3 +381,30 @@ def start_live(gnb_log: str | None, metrics_json: str | None, replay: bool = Fal
     for t in tailers:
         t.start()
     return mon, tailers
+
+
+def replay_files(gnb_log: str | None, metrics_json: str | None, monitor: Monitor | None = None) -> Monitor:
+    """Feed whole files through a Monitor, log first and then the metrics, with no threads (for summaries and CI)."""
+    mon = monitor or Monitor()
+    for path, feed in ((gnb_log, mon.feed_log), (metrics_json, mon.feed_metrics_line)):
+        if path:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                for line in f:
+                    feed(line)
+    return mon
+
+
+def format_summary(snap: dict) -> str:
+    g = snap["gnb"]
+    out = [f"AMF link: {g['ng_setup']}   F1 link: {g['f1_up']}   log lines: {g['log_lines']}   metrics reports: {g['metrics_reports']}"]
+    for u in snap["ues"]:
+        m = u["metrics"] or {}
+        out.append(f"UE {u['ue']} rnti={u['rnti'] if u['rnti'] is None else hex(u['rnti'])} state={u['state']} pdu_session={u['pdu_session']} "
+                   f"snr={m.get('snr')} rsrp={m.get('rsrp')} cqi={m.get('cqi')} dl_bler={m.get('dl_bler')} ul_bler={m.get('ul_bler')} "
+                   f"dl={m.get('dl_brate')} bit/s ul={m.get('ul_brate')} bit/s")
+    if not snap["ues"]:
+        out.append("No UE seen.")
+    active = [a for a in snap["alerts"] if a["active"]]
+    out.append(f"Alerts ({len(active)} active):" if active else "No active alerts.")
+    out += [f"  [{a['severity']}] {a['title']}: {a['detail']}" for a in active]
+    return "\n".join(out)

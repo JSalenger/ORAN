@@ -112,6 +112,15 @@ jobs:
             --json ../../ci/attach/out/trace.json | tee ../../ci/attach/out/trace.txt
           { echo '### Attach trace'; echo '```'; cat ../../ci/attach/out/trace.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Replay the capture through the live monitor
+        if: always()
+        shell: bash
+        working-directory: tools/homelab
+        run: |
+          ls -la ../../ci/attach/out/gnb_metrics.jsonl ../../ci/attach/out/capture_metrics.stdout.log || true
+          python3 -m oran_homelab live-summary --gnb-log ../../ci/attach/out/gnb.log --metrics-json ../../ci/attach/out/gnb_metrics.jsonl | tee ../../ci/attach/out/live_summary.txt || true
+          { echo '### Live monitor replay'; echo '```'; cat ../../ci/attach/out/live_summary.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:

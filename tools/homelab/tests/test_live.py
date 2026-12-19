@@ -327,6 +327,21 @@ class WebSocketFeed(unittest.TestCase):
         self.assertTrue(mon.snapshot()["gnb"]["feed"].startswith("not connected"))
 
 
+class Summary(unittest.TestCase):
+    def test_live_summary_command(self):
+        import contextlib
+        import io
+        from oran_homelab.cli import main
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = main(["live-summary", "--gnb-log", os.path.join(FIX, "gnb_attach_ok.log"), "--metrics-json", os.path.join(FIX, "gnb_metrics_degrading.jsonl")])
+        self.assertEqual(rc, 0)
+        out = buf.getvalue()
+        self.assertIn("AMF link: True", out)
+        self.assertIn("UE 0 rnti=0x4601 state=connected pdu_session=True", out)
+        self.assertIn("[bad] UE 0 uplink SNR low", out)
+
+
 class Plugin(unittest.TestCase):
     def test_overview_panel_levels(self):
         from oran_homelab import live_panel, panels

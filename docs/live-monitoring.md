@@ -7,11 +7,10 @@ panel (area "UEs and attach") that rolls the alerts into the setup health.
 The gNB does not write JSON metrics to a file. It serves them on its remote-control WebSocket, so enable that in the gNB config:
 
 ```yaml
-remote_control:
-  enabled: true
-  enable_metrics_subscription: true   # port 8001 on 127.0.0.1 by default
 metrics:
-  enable_json: true
+  enable_json: true     # also turns on the metrics subscription of the remote-control server
+remote_control:
+  enabled: true         # port 8001 on 127.0.0.1 by default
 ```
 
 ```
@@ -47,3 +46,10 @@ while the log is still moving. Thresholds are the `THRESHOLDS` dict in `oran_hom
 No real gNB capture exists yet: the metrics fixture is synthetic (shape from the generators above), and the WebSocket client
 is tested against a fake server written from `remote_server.cpp`, not against the real uWebSockets server. First run on a
 bench or in the CI attach job should confirm both.
+
+## Recording and summary
+
+The CI attach job (`.github/workflows/attach.yml`) records the gNB's metrics during the simulated attach to
+`gnb_metrics.jsonl` (artifact `attach-logs`) and prints `oran-homelab live-summary --gnb-log LOG --metrics-json FILE`,
+which replays a log and a recording through the monitor and prints UE states and alerts. Use the same command on any
+finished run.

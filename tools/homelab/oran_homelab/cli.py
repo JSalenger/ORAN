@@ -314,7 +314,15 @@ def cmd_dashboard(args, cfg, ctx) -> int:
     return dashboard.serve(os.path.expanduser(args.data), args.host, args.port, args.plugins)
 
 
-COMMANDS = {"dashboard": cmd_dashboard, "check-config": cmd_check_config, "selftest": cmd_selftest, "trace": cmd_trace, "doctor": cmd_doctor, "render": cmd_render, "install-core": cmd_install_core,
+def cmd_live_summary(args, cfg, ctx) -> int:
+    """Replays a gNB log and saved metrics through the live monitor and prints where things ended up."""
+    from . import live
+    snap = live.replay_files(os.path.expanduser(args.gnb_log), os.path.expanduser(args.metrics_json) if args.metrics_json else None).snapshot()
+    print(live.format_summary(snap))
+    return 0
+
+
+COMMANDS = {"live-summary": cmd_live_summary, "dashboard": cmd_dashboard, "check-config": cmd_check_config, "selftest": cmd_selftest, "trace": cmd_trace, "doctor": cmd_doctor, "render": cmd_render, "install-core": cmd_install_core,
             "apply-core": cmd_apply_core, "provision": cmd_provision, "program-sim": cmd_program_sim, "nat": cmd_nat, "persist-nat": cmd_persist_nat, "unpersist-nat": cmd_unpersist_nat, "up": cmd_up}
 
 
@@ -334,14 +342,14 @@ def main(argv=None, host=None) -> int:
     p.add_argument("--host", default="127.0.0.1", help="dashboard: address to listen on (default this machine only)")
     p.add_argument("--port", type=int, default=8765, help="dashboard: port")
     p.add_argument("--live", action="store_true", help="dashboard: add the live gNB view (/live), following --gnb-log and --metrics-ws")
-    p.add_argument("--metrics-ws", nargs="?", const="127.0.0.1:8001", help="dashboard --live: subscribe to the gNB's JSON metrics over its remote-control WebSocket (default 127.0.0.1:8001; needs remote_control.enabled, enable_metrics_subscription and metrics.enable_json)")
+    p.add_argument("--metrics-ws", nargs="?", const="127.0.0.1:8001", help="dashboard --live: subscribe to the gNB's JSON metrics over its remote-control WebSocket (default 127.0.0.1:8001; needs remote_control.enabled and metrics.enable_json in the gNB config)")
     p.add_argument("--metrics-json", help="dashboard --live: JSON metrics saved to a file, one report per line (for recordings; the gNB itself serves them over --metrics-ws)")
     p.add_argument("--replay", action="store_true", help="dashboard --live: read the files from their start (review a finished run) instead of only new lines")
     p.add_argument("--plugins", action="append", default=[], metavar="DIR", help="dashboard: extra folder of panel plugins (*.py and *.panel.json), repeatable")
     p.add_argument("--dry-run", action="store_true", help="print the privileged commands instead of running them")
     args = p.parse_args(argv)
-    if args.command == "dashboard":  # needs no homelab.toml
-        return cmd_dashboard(args, None, None)
+    if args.command in ("dashboard", "live-summary"):  # need no homelab.toml
+        return COMMANDS[args.command](args, None, None)
     try:
         cfg = load(args.config)
     except OSError as e:
