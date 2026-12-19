@@ -21,9 +21,9 @@ class LivePanel:
         self.monitor, self.tailers = monitor, list(tailers)
 
     @classmethod
-    def from_files(cls, gnb_log: str | None, metrics_json: str | None, replay: bool = False) -> "LivePanel":
+    def from_files(cls, gnb_log: str | None, metrics_json: str | None, replay: bool = False, metrics_ws: tuple[str, int] | None = None) -> "LivePanel":
         global ACTIVE
-        mon, tailers = start_live(gnb_log, metrics_json, replay)
+        mon, tailers = start_live(gnb_log, metrics_json, replay, metrics_ws=metrics_ws)
         ACTIVE = mon
         return cls(mon, tailers)
 

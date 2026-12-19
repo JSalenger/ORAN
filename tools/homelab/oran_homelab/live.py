@@ -69,7 +69,7 @@ class Monitor:
         self.events: deque = deque(maxlen=max_events)
         self.alerts: dict[str, dict[str, Any]] = {}
         self.cells: dict[int, dict] = {}
-        self.gnb: dict[str, Any] = {"ng_setup": None, "log_lines": 0, "metrics_reports": 0, "last_log": None, "last_metrics": None, "last_log_ts": "", "last_metrics_ts": ""}
+        self.gnb: dict[str, Any] = {"ng_setup": None, "f1_up": None, "feed": "", "log_lines": 0, "metrics_reports": 0, "last_log": None, "last_metrics": None, "last_log_ts": "", "last_metrics_ts": ""}
         self.seq = 0
         self.history = history
         self._cell_prev: dict[int, dict] = {}
@@ -175,6 +175,12 @@ class Monitor:
         return self.feed_metrics(doc)
 
     def feed_metrics(self, doc) -> bool:
+        du_high = doc.get("du", {}).get("du_high") if isinstance(doc, dict) and isinstance(doc.get("du"), dict) else None
+        if isinstance(du_high, dict) and isinstance(du_high.get("f1ap"), dict):
+            with self.lock:  # the DU report: F1 link state to the CU
+                up = bool(du_high["f1ap"].get("connected"))
+                self.gnb["f1_up"] = up
+                self._set_alert("f1_down", "bad", "F1 link between DU and CU is down", "Check the CU-CP is running and the F1-C address matches.", active=not up, ts=str(doc.get("timestamp", "")))
         found = list(_find_cells(doc))
         if not found:
             return False
@@ -277,7 +283,7 @@ class Monitor:
                 ues.append(d)
             alerts = sorted(self.alerts.values(), key=lambda a: (not a["active"], a["severity"] != "bad", -a["last"]))
             g = self.gnb
-            return {"gnb": {"ng_setup": g["ng_setup"], "log_lines": g["log_lines"], "metrics_reports": g["metrics_reports"],
+            return {"gnb": {"ng_setup": g["ng_setup"], "f1_up": g["f1_up"], "feed": g["feed"], "log_lines": g["log_lines"], "metrics_reports": g["metrics_reports"],
                             "log_age_s": None if g["last_log"] is None else round(self.clock() - g["last_log"], 1),
                             "metrics_age_s": None if g["last_metrics"] is None else round(self.clock() - g["last_metrics"], 1),
                             "last_log_ts": g["last_log_ts"], "last_metrics_ts": g["last_metrics_ts"]},
@@ -357,14 +363,21 @@ class Tailer:
         self._stop.set()
 
 
-def start_live(gnb_log: str | None, metrics_json: str | None, replay: bool = False, monitor: Monitor | None = None) -> tuple[Monitor, list[Tailer]]:
+def start_live(gnb_log: str | None, metrics_json: str | None, replay: bool = False, monitor: Monitor | None = None, metrics_ws: tuple[str, int] | None = None) -> tuple[Monitor, list]:
     """Attach tailers to a Monitor. With replay the files are read from their start (to review a finished run)."""
     mon = monitor or Monitor()
-    tailers = []
+    tailers: list[Any] = []
     if gnb_log:
         tailers.append(Tailer(gnb_log, mon.feed_log, from_start=replay))
     if metrics_json:
         tailers.append(Tailer(metrics_json, mon.feed_metrics_line, from_start=replay))
+    if metrics_ws:
+        from .wsclient import MetricsFeed
+
+        def state(text: str):
+            with mon.lock:
+                mon.gnb["feed"] = text
+        tailers.append(MetricsFeed(metrics_ws[0], metrics_ws[1], mon.feed_metrics_line, on_state=state))
     for t in tailers:
         t.start()
     return mon, tailers

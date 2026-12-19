@@ -250,6 +250,82 @@ class Http(unittest.TestCase):
         self.assertEqual(cm.exception.code, 404)
 
 
+class FakeGnbServer:
+    """A tiny WebSocket server that behaves like OCUDU's remote-control server for the metrics feed."""
+
+    def __init__(self, messages, ping=True):
+        import socket
+        self.messages, self.ping, self.subscribed = messages, ping, None
+        self.srv = socket.socket()
+        self.srv.bind(("127.0.0.1", 0))
+        self.srv.listen(1)
+        self.port = self.srv.getsockname()[1]
+        import threading
+        self.t = threading.Thread(target=self.run, daemon=True)
+        self.t.start()
+
+    def run(self):
+        import base64
+        import hashlib
+        from oran_homelab import wsclient as w
+        conn, _ = self.srv.accept()
+        req = b""
+        while b"\r\n\r\n" not in req:
+            req += conn.recv(1024)
+        key = [ln.split(b": ")[1] for ln in req.split(b"\r\n") if ln.lower().startswith(b"sec-websocket-key")][0]
+        acc = base64.b64encode(hashlib.sha1(key + w.GUID).digest())
+        conn.sendall(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + acc + b"\r\n\r\n")
+        _, op, data = w.read_frame(conn)
+        self.subscribed = json.loads(data)
+        if self.ping:
+            conn.sendall(w.encode_frame(0x9, b"hi", mask=False))
+            w.read_frame(conn)  # the pong
+        for m in self.messages:
+            data = m.encode()
+            if len(data) > 200:  # send big ones fragmented, the way a server may
+                conn.sendall(bytes([0x01, len(data[:100])]) + data[:100] + bytes([0x80, 126]) + len(data[100:]).to_bytes(2, "big") + data[100:])
+            else:
+                conn.sendall(w.encode_frame(0x1, data, mask=False))
+        self.conn = conn
+
+
+class WebSocketFeed(unittest.TestCase):
+    def test_subscribe_receive_fragmented_and_indented_messages(self):
+        from oran_homelab.live import start_live
+        rep = json.loads(lines("gnb_metrics_degrading.jsonl")[0])
+        du = {"timestamp": "2026-12-19T06:00:00", "du": {"du_high": {"f1ap": {"connected": False}}}}
+        srv = FakeGnbServer([json.dumps(du, indent=2), json.dumps(rep, indent=4)])
+        mon, feeds = start_live(None, None, metrics_ws=("127.0.0.1", srv.port))
+        self.addCleanup(lambda: [f.stop() for f in feeds])
+        import time
+        for _ in range(50):
+            if mon.snapshot()["gnb"]["metrics_reports"] and mon.snapshot()["gnb"]["f1_up"] is False:
+                break
+            time.sleep(0.1)
+        s = mon.snapshot()
+        self.assertEqual(srv.subscribed, {"cmd": "metrics_subscribe"})
+        self.assertIs(s["gnb"]["f1_up"], False)
+        self.assertIn("f1_down", snap_active(mon))
+        self.assertEqual(s["ues"][0]["metrics"]["snr"], 24.5)
+        self.assertEqual(s["gnb"]["feed"], "connected")
+
+    def test_refused_connection_is_reported_not_raised(self):
+        import socket
+        from oran_homelab.live import start_live
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+        s.close()
+        mon, feeds = start_live(None, None, metrics_ws=("127.0.0.1", port))
+        self.addCleanup(lambda: [f.stop() for f in feeds])
+        import time
+        for _ in range(30):
+            if mon.snapshot()["gnb"]["feed"]:
+                break
+            time.sleep(0.1)
+        self.assertTrue(mon.snapshot()["gnb"]["feed"].startswith("not connected"))
+
+
 class Plugin(unittest.TestCase):
     def test_overview_panel_levels(self):
         from oran_homelab import live_panel, panels

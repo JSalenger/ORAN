@@ -305,8 +305,13 @@ def cmd_dashboard(args, cfg, ctx) -> int:
     panels = []
     if args.live:
         from .live_panel import LivePanel
-        panels.append(LivePanel.from_files(os.path.expanduser(args.gnb_log), os.path.expanduser(args.metrics_json) if args.metrics_json else None, args.replay))
-        print(f"Live gNB view at /live: following {args.gnb_log}" + (f" and {args.metrics_json}" if args.metrics_json else " (no --metrics-json, so no RSRP/SNR/BLER/throughput)") + (" from the start" if args.replay else ""))
+        ws = None
+        if args.metrics_ws:
+            host, _, port = args.metrics_ws.rpartition(":")
+            ws = (host or "127.0.0.1", int(port or 8001))
+        panels.append(LivePanel.from_files(os.path.expanduser(args.gnb_log), os.path.expanduser(args.metrics_json) if args.metrics_json else None, args.replay, ws))
+        src = ([f"metrics at ws://{ws[0]}:{ws[1]}"] if ws else []) + ([args.metrics_json] if args.metrics_json else [])
+        print(f"Live gNB view at /live: following {args.gnb_log}" + (" and " + " and ".join(src) if src else " (no --metrics-ws, so no RSRP/SNR/BLER/throughput)") + (" from the start" if args.replay else ""))
     return dashboard.serve(os.path.expanduser(args.data), args.host, args.port, panels)
 
 
@@ -330,7 +335,8 @@ def main(argv=None, host=None) -> int:
     p.add_argument("--host", default="127.0.0.1", help="dashboard: address to listen on (default this machine only)")
     p.add_argument("--port", type=int, default=8765, help="dashboard: port")
     p.add_argument("--live", action="store_true", help="dashboard: add the live gNB view (/live), following --gnb-log and --metrics-json")
-    p.add_argument("--metrics-json", help="dashboard --live: gNB JSON metrics file (metrics.enable_json: true), one report per line")
+    p.add_argument("--metrics-ws", nargs="?", const="127.0.0.1:8001", help="dashboard --live: subscribe to the gNB's JSON metrics over its remote-control WebSocket (default 127.0.0.1:8001; needs remote_control.enabled, enable_metrics_subscription and metrics.enable_json)")
+    p.add_argument("--metrics-json", help="dashboard --live: JSON metrics saved to a file, one report per line (for recordings; the gNB itself serves them over --metrics-ws)")
     p.add_argument("--replay", action="store_true", help="dashboard --live: read the files from their start (review a finished run) instead of only new lines")
     p.add_argument("--dry-run", action="store_true", help="print the privileged commands instead of running them")
     args = p.parse_args(argv)
