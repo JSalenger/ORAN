@@ -237,7 +237,11 @@ class Http(Fixture):
         def get(p):
             with urllib.request.urlopen(base + p) as r:
                 return r.read()
-        self.assertIn(b"Missing features", get("/gaps"))
+        page = get("/gaps")
+        self.assertIn(b"Missing features", page)
+        self.assertNotIn(b"<script>", page)  # the dashboard CSP only allows scripts from /static/
+        self.assertIn(b"/api/gaps", get("/static/gaps.js"))
+        self.assertIn(b'href="/gaps"', get("/"))
         m = json.loads(get("/api/gaps"))
         self.assertEqual(m["sources"]["scan"]["id"], "s1.json")
         self.assertEqual(len(json.loads(get("/api/gaps/trend"))["points"]), 1)
