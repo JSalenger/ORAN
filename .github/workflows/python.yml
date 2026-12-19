@@ -42,9 +42,6 @@ jobs:
 
   typecheck:
     runs-on: ubuntu-24.04
-    # Informational for now: the existing tool code has mypy findings that should be fixed first,
-    # then remove continue-on-error to make it a gate.
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
