@@ -53,7 +53,7 @@ box is the safe way to start.
 
 ## Known limits
 
-- NAT rules are not persistent across reboots; re-run `nat` (or `up`).
+- `nat` rules are not persistent across reboots. Run `oran-homelab persist-nat` to install `oran-homelab-nat.service`, which restores IP forwarding and the UE subnet rules at boot and removes them when stopped. `oran-homelab unpersist-nat` disables and deletes it (IP forwarding stays on).
 - Assumes Open5GS on the same host as the gNB (AMF NGAP on `127.0.0.5`).
 - FR1 bands n1, n3, n7, n8, n20, n28, n38, n40, n41, n48, n77, n78; 5 to 20 MHz.
 - Not covered yet: programmable-SIM writer steps (see your SIM vendor's tool), GPSDO wiring, Docker.
@@ -80,3 +80,11 @@ Safety: a card locks for good after three wrong ADM1 attempts and a write cannot
 the command with the PIN masked. The PIN is read from `SIM_ADM1`, never from `homelab.toml`. Open5GS is only changed when
 pySim reports success. Needs pySim (https://github.com/osmocom/pysim) and a PC/SC reader with `pcscd`. The pySim options
 are written from its documented command line and have not been run against a real card.
+
+## External 10 MHz reference and GPSDO
+
+Set `radio.clock = "external"` (10 MHz reference on REF IN) or `"gpsdo"` in `homelab.toml`. `render` then writes
+`clock:` and `sync:` in the gNB's `ru_sdr` section and drops nothing else. `doctor` opens the B210 with
+`uhd_usrp_probe --args type=b200,clock_source=<source>,time_source=<source>` and fails with a plain-language fix when UHD
+reports no lock, or when `gpsdo` is chosen and no GPSDO is present. The failure text it looks for was written from memory
+of UHD's messages and has not been tested on a B210 with a reference or GPSDO attached.

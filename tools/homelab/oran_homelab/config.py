@@ -1,5 +1,6 @@
 """homelab.toml loading, defaults and validation."""
 
+import ipaddress
 import re
 import tomllib
 from dataclasses import dataclass, field
@@ -86,6 +87,10 @@ def validate(cfg: Config) -> list[str]:
         errs.append(f"bandwidth_mhz must be one of {SUPPORTED_BW_MHZ}.")
     if cfg.clock not in ("internal", "external", "gpsdo"):
         errs.append("radio.clock must be internal, external or gpsdo.")
+    try:
+        ipaddress.ip_network(cfg.ue_subnet, strict=True)
+    except ValueError:
+        errs.append(f"core.ue_subnet '{cfg.ue_subnet}' must be a network such as 10.45.0.0/16.")
     if not 0 <= cfg.pci <= 1007:
         errs.append("pci must be 0..1007.")
     for s in cfg.sims:

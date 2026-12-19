@@ -164,6 +164,28 @@ def check_gnb_config(h, cfg: Config) -> list[Result]:
     return res
 
 
+# What UHD prints when the B200 series cannot lock to the selected reference.
+CLOCK_LOCK_FAILURE = re.compile(r"(?i)(failed to lock|not locked|lock.*timed? ?out|timed? ?out.*lock)")
+
+
+def check_clock(h, cfg: Config) -> list[Result]:
+    """Opens the B210 with the configured reference and reports whether it locks. Skipped for the internal clock."""
+    if cfg.clock == "internal" or not h.which("uhd_usrp_probe"):
+        return []
+    src = cfg.clock
+    proc = h.run(["uhd_usrp_probe", "--args", f"type=b200,clock_source={src},time_source={src}"], timeout=90)
+    if src == "gpsdo" and not re.search(r"(?i)gps_locked|gpsdo", proc.out):
+        return [Result(FAIL, "GPSDO", "the B210 reports no GPSDO.",
+                       "Fit the GPSDO board, give it a GPS antenna with sky view and wait for lock (a few minutes), "
+                       "then run the doctor again.")]
+    if proc.rc != 0 or CLOCK_LOCK_FAILURE.search(proc.out):
+        what = "10 MHz reference" if src == "external" else "GPSDO"
+        return [Result(FAIL, "Clock lock", f"the B210 did not lock to the {what}.",
+                       "Check the cable on the REF IN connector, a +7 to +15 dBm 10 MHz sine, and (for gpsdo) the GPS antenna. "
+                       "Set radio.clock = \"internal\" to run without it.")]
+    return [Result(PASS, "Clock lock", f"the B210 opened with clock_source={src} and time_source={src}.")]
+
+
 def check_regulatory(cfg: Config) -> list[Result]:
     regime = regime_for(cfg.country) if cfg.country else None
     if regime is None:
@@ -216,6 +238,10 @@ def check_nat(h, cfg: Config) -> list[Result]:
         res.append(Result(PASS, "NAT", f"masquerade rule for {cfg.ue_subnet} present."))
     else:
         res.append(Result(FAIL, "NAT", f"no MASQUERADE rule for {cfg.ue_subnet}.", "oran-homelab nat"))
+    if h.run(["systemctl", "is-enabled", "oran-homelab-nat"]).out.strip() == "enabled":
+        res.append(Result(PASS, "NAT at boot", "oran-homelab-nat.service is enabled."))
+    else:
+        res.append(Result(INFO, "NAT at boot", "the NAT rules are lost on reboot.", "oran-homelab persist-nat"))
     if "ogstun" in h.run(["ip", "-br", "link"]).out:
         res.append(Result(PASS, "ogstun", "UPF tunnel interface exists."))
     else:
@@ -225,7 +251,7 @@ def check_nat(h, cfg: Config) -> list[Result]:
 
 def run_all(h, cfg: Config) -> list[Result]:
     out: list[Result] = []
-    for part in (check_uhd(h), check_usb(h), check_udev(h), check_cpu(h), check_config(cfg),
+    for part in (check_uhd(h), check_usb(h), check_udev(h), check_clock(h, cfg), check_cpu(h), check_config(cfg),
                  check_gnb_config(h, cfg), check_regulatory(cfg), check_core(h, cfg), check_nat(h, cfg)):
         out += part
     return out
