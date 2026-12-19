@@ -1,0 +1,10 @@
+2026-12-19T03:37:30.200329 [GNB     ] [I] Built in Release mode using commit e2dec97 on branch claude/soapysdr-backend
+2026-12-19T03:37:31.293771 [GNB     ] [W] Could not check scaling governor. filename=/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor error=No such file or directory
+2026-12-19T03:37:31.293780 [GNB     ] [W] Could not check DRM KMS polling. filename=/sys/module/drm_kms_helper/parameters/poll error=No such file or directory
+2026-12-19T03:37:31.662604 [zmq:tx:0:0] [I] Binding to address tcp://127.0.0.1:2000.
+2026-12-19T03:37:31.662751 [zmq:tx:0:0] [W] Failed to bind socket (tcp://127.0.0.1:2000). Address already in use. Trying in 1 seconds.
+2026-12-19T03:37:32.663098 [zmq:tx:0:0] [W] Failed to bind socket (tcp://127.0.0.1:2000). Address already in use. Trying in 1 seconds.
+2026-12-19T03:37:33.663368 [zmq:tx:0:0] [W] Failed to bind socket (tcp://127.0.0.1:2000). Address already in use. Trying in 1 seconds.
+2026-12-19T03:37:40.665701 [zmq:tx:0:0] [E] Failed to bind socket (tcp://127.0.0.1:2000). Address already in use.
+2026-12-19T03:37:40.700839 [zmq:rx:0:0] [I] Connecting to address tcp://127.0.0.1:2001.
+2026-12-19T03:37:40.705865 [APP     ] [E] Emergency flush of the logger

@@ -20,14 +20,16 @@ Use `--dry-run` to print every privileged command without running it.
 
 | Command | What it does |
 |---|---|
-| `doctor` | UHD and FPGA images, B210 on USB 3, udev rules, CPU governor, band/ARFCN/gain sanity, regulatory gate, Open5GS services, PLMN/TAC match, IP forwarding, NAT |
+| `doctor` | UHD and FPGA images, B210 on USB 3, udev rules, CPU governor, band/ARFCN/gain sanity, the rendered gNB config validated by `gnb --check_config`, regulatory gate, Open5GS services, PLMN/TAC match, IP forwarding, NAT |
 | `render` | writes `~/.oran-homelab/gnb.yml` for OCUDU from `homelab.toml` |
 | `install-core` | installs Open5GS from `ppa:open5gs/latest` |
 | `apply-core` | sets PLMN/TAC in `/etc/open5gs/amf.yaml` and `nrf.yaml` (backs up as `.oran-bak`) and restarts them |
+| `program-sim` | writes a `[[sim]]` to a sysmocom card with pySim, then adds the same subscriber to Open5GS (see below) |
 | `provision` | adds each `[[sim]]` to the Open5GS database with `open5gs-dbctl` (IMSI, Ki, OPc, APN) |
 | `nat` | enables IP forwarding, creates `ogstun` if missing, adds MASQUERADE and FORWARD rules for the UE subnet |
 | `trace` | reads the gNB log (and optional Open5GS logs) and prints how far a phone attach got, the likely cause where it stopped, known failure signatures, and possible unsupported spec features. `--json out.json` writes a machine-readable report |
 | `selftest` | hardware-free test: renders ZMQ configs, starts the gNB and srsUE (from srsRAN_4G) against local Open5GS, waits, then runs `trace`. Exits 1 if the attach did not complete |
+| `check-config` | renders the gNB config and has `gnb --check_config` validate it without opening the radio, then explains any rejection in plain language (needs a `gnb` built from the JSalenger/ocudu fork) |
 | `up` | all of the above in order, runs the doctor, then starts `gnb` (refuses if any check fails) |
 
 ## Attach tracer
@@ -51,7 +53,7 @@ box is the safe way to start.
 
 ## Known limits
 
-- NAT rules are not persistent across reboots; re-run `nat` (or `up`).
+- `nat` rules are not persistent across reboots. Run `oran-homelab persist-nat` to install `oran-homelab-nat.service`, which restores IP forwarding and the UE subnet rules at boot and removes them when stopped. `oran-homelab unpersist-nat` disables and deletes it (IP forwarding stays on).
 - Assumes Open5GS on the same host as the gNB (AMF NGAP on `127.0.0.5`).
 - FR1 bands n1, n3, n7, n8, n20, n28, n38, n40, n41, n48, n77, n78; 5 to 20 MHz.
 - Not covered yet: programmable-SIM writer steps (see your SIM vendor's tool), GPSDO wiring, Docker.
@@ -59,3 +61,45 @@ box is the safe way to start.
 ## Tests
 
 `python3 -m unittest discover -s tools/homelab/tests`
+
+## Programming sysmocom SIM cards
+
+`oran-homelab program-sim` writes one `[[sim]]` entry (IMSI, Ki, OPc, optional `iccid`) to a programmable card with
+`pySim-prog.py` and then adds the same subscriber to Open5GS, so both sides always agree.
+
+```
+export SIM_ADM1=12345678               # the 8 digit ADM1 PIN printed on the card pack
+oran-homelab program-sim               # prints the command only, nothing is written
+oran-homelab program-sim --write       # really programs the card, then updates Open5GS
+```
+
+Options: `--sim-index N` (which `[[sim]]`, default 0), `--reader N` (PC/SC reader), `--card-type`
+(`sysmoUSIM-SJS1`, `sysmoISIM-SJA2` default, `sysmoISIM-SJA5`). `--dry-run` never writes, even with `--write`.
+
+Safety: a card locks for good after three wrong ADM1 attempts and a write cannot be undone, so the default only prints
+the command with the PIN masked. The PIN is read from `SIM_ADM1`, never from `homelab.toml`. Open5GS is only changed when
+pySim reports success. Needs pySim (https://github.com/osmocom/pysim) and a PC/SC reader with `pcscd`. The pySim options
+are written from its documented command line and have not been run against a real card.
+
+## External 10 MHz reference and GPSDO
+
+Set `radio.clock = "external"` (10 MHz reference on REF IN) or `"gpsdo"` in `homelab.toml`. `render` then writes
+`clock:` and `sync:` in the gNB's `ru_sdr` section and drops nothing else. `doctor` opens the B210 with
+`uhd_usrp_probe --args type=b200,clock_source=<source>,time_source=<source>` and fails with a plain-language fix when UHD
+reports no lock, or when `gpsdo` is chosen and no GPSDO is present. The failure text it looks for was written from memory
+of UHD's messages and has not been tested on a B210 with a reference or GPSDO attached.
+
+## Experimental: LimeSDR, bladeRF and other SoapySDR radios
+
+OCUDU has an experimental SoapySDR radio (`device_driver: soapy`, ocudu fork PR 12). It has only been tested
+against a mock device, never real hardware, so the B210 stays the supported path.
+
+1. Build the gNB with `-DENABLE_SOAPY=ON` (needs `libsoapysdr-dev`) and install `soapysdr-tools` plus the module
+   of your radio (`soapysdr-module-lms7` for LimeSDR, `soapysdr-module-bladerf` for bladeRF).
+2. In `homelab.toml` set `radio.device = "limesdr"` or `"bladerf"`. For any other radio use `"soapy"` with
+   `radio.soapy_driver` set to the driver that `SoapySDRUtil --find` prints. Add `radio.soapy_args = "serial=..."` if
+   two radios are plugged in.
+3. `oran-homelab doctor` then runs `SoapySDRUtil --find` instead of the UHD and USB checks, always shows the
+   experimental warning, checks that the configured driver was found, and checks the band and gains against the
+   limits of that radio (these are conservative hints, not datasheet values). `render` writes the matching
+   `ru_sdr` section.

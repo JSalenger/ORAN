@@ -51,11 +51,19 @@ SIGNATURES = [
     (r"Cannot find (SUCI|IMSI)|No (Subscription|Subscriber)", "imsi_not_provisioned", "AMF doesn't know this IMSI: run `provision`."),
     (r"MAC failure|Synch failure|Authentication failure", "auth_failure", "Ki/OPc on the SIM don't match the Open5GS subscriber."),
     (r"Registration reject\s*\[?(\d+)", "registration_reject", "Core rejected the registration; the number is the 5GMM cause (TS 24.501 9.11.3.2)."),
+    (r"Failed to create SCTP socket", "sctp_socket_failed",
+     "The gNB cannot even create an SCTP socket, so this machine's kernel has no SCTP: `sudo modprobe sctp` "
+     "(containers and some cloud kernels lack it). This is not the AMF's fault."),
+    (r"Failed to establish N2 TNL connection to AMF on (\S+?)\.?\s*$", "amf_unreachable",
+     "The gNB cannot open the N2 link to the AMF at the address in the log: check that the Open5GS AMF runs and listens "
+     "there (`ss -lnx`/`ss -ln | grep 38412`) and that cu_cp.amf.addrs matches."),
+    (r"Failed to bind socket \((\S+)\)\. Address already in use", "radio_port_in_use",
+     "The ZMQ radio port is taken, usually by an earlier gNB or UE that is still running: `pkill gnb`, then retry."),
     (r"Unable to unpack complete NAS pdu|Decoding Failed \(5GS", "ue_nas_decode_failed",
      "The UE could not decode a NAS message from the core (seen with srsUE and a multi-TAC AMF config: keep one TAC)."),
     (r"UE did not request a PDU session", "no_pdu_session_request",
      "gNB released the UE because it never asked for a data session: APN/DNN mismatch or the phone did not finish registration."),
-    (r"(?i)^(?!.*gNB-N2\[).*connection refused|SCTP.*(fail|abort)|Failed to establish N2 TNL connection", "sctp_failed",
+    (r"(?i)^(?!.*gNB-N2\[).*connection refused|SCTP.*(fail|abort)", "sctp_failed",
      "SCTP to the AMF failed: is Open5GS AMF running and listening, and does the kernel support SCTP (modprobe sctp)?"),
 ]
 
