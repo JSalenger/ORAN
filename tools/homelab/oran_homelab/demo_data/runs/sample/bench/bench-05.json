@@ -1,0 +1,1 @@
+{"kind":"bench_test","generated_at":"2026-12-19T18:05:00Z","phone_model":"Pixel 8","result":"fail","notes":"No PDU session; same symptom as CI attach on this commit.","commit":"55555555a1b2c3d4e5f60718293a4b5c6d7e8f90","band":"n78","label":"bench-05 (INVENTED sample data)"}

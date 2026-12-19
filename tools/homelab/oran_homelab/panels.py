@@ -98,7 +98,6 @@ class Panel:
         """Widgets for the panel page. See WIDGETS."""
         return []
 
-
 # Widget dicts a panel's `view` may return. The page draws these generically, so adding a panel never needs new HTML.
 # A table cell is a plain value or {"text": ..., "level": "ok|warn|fail|info", "href": optional http(s) or #/ link}.
 WIDGETS = {
@@ -108,6 +107,7 @@ WIDGETS = {
     "table": {"title": "str?", "columns": "[str]", "rows": "[[cell]]"},
     "list": {"title": "str?", "items": "[str]"},
     "series": {"title": "str?", "unit": "str?", "points": "[{t: iso time, v: number}]"},
+    "image": {"title": "str?", "src": "same-origin URL of an image or SVG", "alt": "str"},
 }
 
 

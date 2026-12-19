@@ -58,7 +58,16 @@ def serve_demo(host: str, port: int) -> int:
         def do_GET(self):
             path = self.path.split("?", 1)[0]
             if path in ("/", "/index.html"):
-                return self._send(200, render(live=True).encode(), "text/html; charset=utf-8")
+                body = render(live=True).encode()  # inline script, so it cannot use the dashboard's stricter CSP
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'")
+                self.end_headers()
+                self.wfile.write(body)
+                return
             if path in ("/dashboard", "/runs"):
                 self.path = "/"
             return super().do_GET()

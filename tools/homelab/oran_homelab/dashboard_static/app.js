@@ -69,6 +69,7 @@ function widget(w) {
     case "table": return el("div", {class: "card"}, w.title ? el("h2", {}, w.title) : null, table((w.columns || []).map(t => ({t})), (w.rows || []).map(r => el("tr", {}, r.map(c => el("td", {}, cell(c)))))));
     case "list": return el("div", {class: "card"}, w.title ? el("h2", {}, w.title) : null, el("ul", {class: "items"}, (w.items || []).map(i => el("li", {}, el("code", {}, i)))));
     case "series": return el("div", {class: "card"}, trendChart((w.points || []).map(p => ({time: p.t, v: p.v})), "v", w.title || "Trend", x => x + (w.unit || "")));
+    case "image": return el("div", {class: "card"}, w.title ? el("h2", {}, w.title) : null, el("img", {src: w.src, alt: w.alt || "", style: "max-width:100%;height:auto"}));
   }
   return el("p", {class: "mut"}, "Unknown widget " + w.type);
 }
@@ -89,9 +90,14 @@ async function route() {
   clearTimeout(timer);
   const page = $("page"), h = location.hash || "#/";
   $("nav-home").setAttribute("aria-current", h === "#/" || h.startsWith("#/panel/") ? "page" : "false");
-  $("nav-runs").setAttribute("aria-current", h === "#/runs" ? "page" : "false");
+  $("nav-runs").setAttribute("aria-current", h.startsWith("#/runs") ? "page" : "false");
+  $("nav-hardware").setAttribute("aria-current", h === "#/hardware" ? "page" : "false");
+  $("nav-tests").setAttribute("aria-current", h === "#/tests" ? "page" : "false");
   try {
-    if (h === "#/runs") return window.RunsPage.mount(page);
+    const rm = h.match(/^#\/runs(?:\/(.+))?$/);
+    if (rm) return window.RunsPage.mount(page, rm[1] && decodeURIComponent(rm[1]));
+    if (h === "#/hardware") return await window.HistoryPages.hardware(page);
+    if (h === "#/tests") return await window.HistoryPages.tests(page);
     const m = h.match(/^#\/panel\/([\w\-]+)$/);
     if (m) return await panelPage(page, m[1]);
     await overviewPage(page);

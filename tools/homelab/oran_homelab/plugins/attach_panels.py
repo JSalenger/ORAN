@@ -1,4 +1,4 @@
-"""Built-in panels fed by `oran-homelab trace --json` and `oran-soak --json` (the failure register)."""
+"""Built-in panels fed by `oran-homelab trace --json` (the failure register); soak results are in plugins/tests.py."""
 
 from oran_homelab.panels import FAIL, OK, UNKNOWN, WARN, Panel, Status
 
@@ -102,29 +102,4 @@ class GnbErrors(_Register):
         return out
 
 
-class Soak(_Register):
-    id, title, area, order = "soak", "Soak test", "tests", 10
-    description = "Long-run attach/detach soak results."
-
-    def accepts(self, doc):
-        return is_register(doc) and isinstance(doc.get("soak"), dict)
-
-    def status(self, runs):
-        d = self._latest(runs)
-        if not d:
-            return Status(UNKNOWN, "No soak run yet.", hint="Write `oran-soak --json` output into the runs folder.")
-        n = sum(f.get("count", 1) for f in d.get("failures") or [])
-        m = [{"label": k, "value": v} for k, v in list(d["soak"].items())[:4]]
-        return Status(FAIL if n else OK, f"{n} failure(s) recorded." if n else "No failures recorded.", m,
-                      "See the failure list for the first failing component." if n else "")
-
-    def view(self, runs):
-        d = self._latest(runs)
-        if not d:
-            return []
-        return [{"type": "kv", "title": "Soak summary", "items": [[k, "-" if v is None else v] for k, v in d["soak"].items()]},
-                {"type": "table", "title": "Failures", "columns": ["Kind", "Component", "Count", "Detail"],
-                 "rows": [[f.get("kind"), f.get("component"), f.get("count", 1), f.get("detail")] for f in d.get("failures") or []]}]
-
-
-PANELS = [Attach(), CoreLink(), GnbErrors(), Soak()]
+PANELS = [Attach(), CoreLink(), GnbErrors()]

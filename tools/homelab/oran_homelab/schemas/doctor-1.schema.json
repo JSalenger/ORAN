@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "oran-doctor-1",
+  "title": "oran-homelab doctor output",
+  "type": "object",
+  "required": [
+    "kind",
+    "schema_version",
+    "results"
+  ],
+  "properties": {
+    "kind": {
+      "const": "doctor"
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "generated_at": {
+      "type": "string"
+    },
+    "results": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "status",
+          "name",
+          "msg"
+        ],
+        "properties": {
+          "status": {
+            "enum": [
+              "PASS",
+              "WARN",
+              "FAIL"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "msg": {
+            "type": "string"
+          },
+          "fix": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "label": {
+      "type": "string"
+    }
+  }
+}

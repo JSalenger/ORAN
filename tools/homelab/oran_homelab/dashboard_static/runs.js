@@ -1,7 +1,7 @@
 "use strict";
 // Runs page: browse the raw JSON runs, compare two of the same kind. (The original dashboard, now one page of several.)
 (function () {
-const KIND = {spec_coverage: "Spec coverage", failure_register: "Failure register", doctor: "Doctor"};
+const KIND = {spec_coverage: "Spec coverage", failure_register: "Failure register", doctor: "Doctor", bench_test: "Bench tests", attach_ladder: "Attach ladder"};
 let RUNS = [], current = null;
 async function renderRuns() {
   const d = await api("/api/runs"); RUNS = d.runs; 
@@ -21,6 +21,8 @@ async function renderRuns() {
 function headlineText(r) {
   const h = r.headline;
   if (r.kind === "spec_coverage") return `${h.message_implemented_pct ?? "-"}% messages implemented`;
+  if (r.kind === "bench_test") return `${h.phone_model}: ${h.result}`;
+  if (r.kind === "attach_ladder") return `${h.ues} UE(s): ${h.complete} complete, ${h.failed} failed`;
   if (r.kind === "doctor") return `${h.pass} pass, ${h.warn} warn, ${h.fail} fail`;
   return h.complete ? "full attach" : (h.stopped_before ? "stopped before " + h.stopped_before : "no stage data") + `, ${h.failures} failures`;
 }
@@ -36,7 +38,7 @@ async function runsHome() {
 async function show(id) {
   current = id; const d = await api("/api/run?id=" + encodeURIComponent(id)), v = $("view");
   v.replaceChildren(el("div", {class: "card"}, el("h2", {}, id), el("button", {on: {click: () => { current = null; renderRuns(); runsHome(); }}}, "Back to overview")));
-  const draw = {spec_coverage: drawSpec, failure_register: drawRegister, doctor: drawDoctor}[d.kind]; v.append(draw(d));
+  const draw = {spec_coverage: drawSpec, failure_register: drawRegister, doctor: drawDoctor, bench_test: drawBench, attach_ladder: drawLadder}[d.kind]; v.append(draw(d));
   document.querySelectorAll(".run").forEach(b => b.setAttribute("aria-pressed", String(b.firstChild.textContent === id)));
 }
 
@@ -61,6 +63,23 @@ function drawRegister(d) {
   if (d.failures.length) f.append(el("div", {class: "card"}, el("h2", {}, "Soak failures"), table([{t: "Kind"}, {t: "Component"}, {t: "Count", n: 1}, {t: "Detail"}], d.failures.map(x => el("tr", {}, el("td", {}, x.kind), el("td", {}, x.component), el("td", {class: "n"}, x.count || 1), el("td", {}, el("pre", {}, x.detail)))))));
   if (d.soak) f.append(el("div", {class: "card"}, el("h2", {}, "Soak summary"), table([{t: "Metric"}, {t: "Value", n: 1}], Object.entries(d.soak).map(([k, v]) => el("tr", {}, el("td", {}, k), el("td", {class: "n"}, v ?? "-"))))));
   if (d.spec_gaps.length) f.append(el("div", {class: "card"}, el("h2", {}, `Possible unsupported spec features (${d.spec_gaps.length})`), d.spec_gaps.map(g => el("pre", {}, g))));
+  return f;
+}
+
+function drawBench(d) {
+  return el("div", {class: "card"}, el("h2", {}, d.phone_model), el("p", {}, tag(d.result === "pass" ? "PASS" : d.result === "fail" ? "FAIL" : "WARN"), " ", d.result), d.commit ? el("p", {}, "gNB commit ", el("code", {}, d.commit)) : null, d.band ? el("p", {}, "Band: " + d.band) : null, el("pre", {}, d.notes || "No notes."));
+}
+
+function drawLadder(d) {
+  const f = el("div", {}), s = d.summary || {};
+  f.append(el("div", {class: "card"}, el("h2", {}, "Attach ladder"), el("p", {}, s.failed ? tag("FAIL") : tag("PASS"), ` ${s.ues} UE(s), ${s.complete} complete, ${s.failed} failed. NG Setup ${s.ng_setup_ok ? "ok" : "not seen"}.`),
+    d.setup_failures.map(x => el("p", {}, tag("FAIL"), " ", x.message, ": ", x.why)),
+    el("p", {class: "mut"}, `Pcaps: ${(d.sources.pcaps || []).map(p => p.file + " (" + p.packets + ")").join(", ") || "none"}. gNB log: ${d.sources.gnb_log ? "yes" : "no"}. Dashed arrows have an assumed direction.`)));
+  for (const u of d.ues) {
+    f.append(el("div", {class: "card"}, el("h2", {}, u.name, " ", tag(u.outcome === "complete" ? "PASS" : "FAIL")),
+      u.why.map(w => el("p", {}, w)), u.evidence.map(x => el("pre", {}, x)),
+      el("img", {src: `/api/ladder.svg?id=${encodeURIComponent(current)}&ue=${u.index}`, alt: `Message ladder for ${u.name}`, style: "max-width:100%;height:auto"})));
+  }
   return f;
 }
 
@@ -96,7 +115,7 @@ function drawDiff(d) {
 }
 
 window.RunsPage = {
-  mount(page) {
+  mount(page, openId) {
     RUNS = []; current = null;
     page.replaceChildren(el("main", {class: "runs"},
       el("aside", {}, el("div", {class: "card"}, el("h2", {}, "Runs"), el("div", {id: "runs"})),
@@ -104,7 +123,7 @@ window.RunsPage = {
           el("p", {class: "row"}, el("button", {id: "cgo"}, "Compare")), el("p", {class: "mut", id: "cmsg"}))),
       el("section", {id: "view", "aria-live": "polite"})));
     $("cgo").addEventListener("click", compare);
-    renderRuns().catch(e => { $("view").textContent = "Could not load runs: " + e.message; });
+    renderRuns().then(() => openId && show(openId)).catch(e => { $("view").textContent = "Could not load runs: " + e.message; });
   }
 };
 })();

@@ -1,0 +1,146 @@
+{
+  "_doc": "First matching rule wins. Fields: protocol, kind, group (regex on the struct or message group), id (regex on the item id), tier, why. Edit freely: the dashboard and `oran-homelab gaps` re-read this file on every run.",
+  "tiers": [
+    {
+      "id": "blocker",
+      "title": "Blocks a phone attach or data path",
+      "rank": 0
+    },
+    {
+      "id": "homelab",
+      "title": "Matters for a homelab gNB",
+      "rank": 1
+    },
+    {
+      "id": "lab",
+      "title": "Matters for a lab or research customer",
+      "rank": 2
+    },
+    {
+      "id": "later",
+      "title": "Enterprise or later",
+      "rank": 3
+    },
+    {
+      "id": "niche",
+      "title": "Niche, probably never",
+      "rank": 4
+    }
+  ],
+  "rules": [
+    {"id": "\\.(iab|bap|multicast|broadcast|mbs|distribution)|sidelink|v2x|_ntn", "tier": "niche", "why": "Multicast, broadcast, relay (IAB), sidelink and satellite features are not needed for a single private cell."},
+    {
+      "group": "(iab|^bap|multicast|broadcast|mbs_|_mbs|distribution|sidelink|^sl_|v2x|ntn)",
+      "tier": "niche",
+      "why": "Multicast, broadcast, relay (IAB), sidelink and satellite features are not needed for a single private cell."
+    },
+    {
+      "protocol": "rrc",
+      "kind": "sib",
+      "id": "sib(13|14|20|21|22|23|24|25|17bis)",
+      "tier": "niche",
+      "why": "Sidelink, NTN and positioning-assistance SIBs."
+    },
+    {
+      "protocol": "rrc",
+      "kind": "sib",
+      "id": "sib9",
+      "tier": "lab",
+      "why": "SIB9 carries GPS time, useful to labs that test time sync."
+    },
+    {
+      "protocol": "rrc",
+      "kind": "sib",
+      "tier": "lab",
+      "why": "Optional broadcast information."
+    },
+    {
+      "protocol": "mac",
+      "kind": "mac_ce",
+      "tier": "lab",
+      "why": "Beam management, CSI and power-control MAC CEs: phones attach without them, lab beam and CSI work needs them."
+    },
+    {
+      "protocol": "rrc",
+      "kind": "ie",
+      "group": "^(mib_s|sib1_s|sib2_s|sib3_s|sib4_s|rrc_setup_ies_s|rrc_recfg_ies_s|rrc_release_ies_s|rrc_reest_ies_s|serving_cell_cfg_common(_sib)?_s|pdcp_cfg_s|radio_bearer_cfg_s|pdsch_cfg_s|pusch_cfg_s|pucch_cfg_s|pdcch_cfg_s|bwp_(dl|ul)_ded_s|sp_cell_cfg_s|serving_cell_cfg_s|cell_group_cfg_s|mac_cell_group_cfg_s|phys_cell_group_cfg_s|csi_meas_cfg_s)$",
+      "tier": "homelab",
+      "why": "Fields of the messages and radio configs a phone sees during attach. Mostly optional tuning knobs, but this is where phone-specific quirks show up."
+    },
+    {
+      "protocol": "rrc",
+      "kind": "ie",
+      "group": "^ue_nr_cap",
+      "tier": "lab",
+      "why": "UE capability fields the gNB does not read, so it cannot adapt to what each phone supports."
+    },
+    {
+      "protocol": "rrc",
+      "kind": "ie",
+      "tier": "later",
+      "why": "Other RRC fields, mostly mobility and measurement."
+    },
+    {
+      "protocol": "(ngap|f1ap|e1ap)",
+      "kind": "ie",
+      "group": "^(init_ue_msg|init_context_setup_(request|resp)|dl_nas_transport|ul_nas_transport|pdu_session_res_setup_(request|resp)(_transfer)?|ng_setup_(request|resp)|ue_context_release_(cmd|complete|request)|paging|f1_setup_(request|resp)|ue_context_(setup|mod)_(request|resp)|dl_rrc_msg_transfer|init_ul_rrc_msg_transfer|ul_rrc_msg_transfer|gnb_du_cfg_upd(_ack)?|bearer_context_(setup|mod)_(request|resp)|gnb_cu_(up|cp)_e1_setup_(request|resp))$",
+      "tier": "homelab",
+      "why": "Optional fields of the control messages used on every attach and data session."
+    },
+    {
+      "protocol": "(ngap|f1ap|e1ap)",
+      "kind": "ie",
+      "group": "(ho_|handover|path_switch|resume|mobility|ran_cfg_transfer)",
+      "tier": "lab",
+      "why": "Handover and mobility fields; matter once a lab runs more than one cell."
+    },
+    {
+      "protocol": "(ngap|f1ap|e1ap)",
+      "kind": "ie",
+      "tier": "later",
+      "why": "Optional fields of messages that are rarely used on a single private cell."
+    },
+    {
+      "protocol": "(xnap|nrppa)",
+      "kind": "ie",
+      "tier": "niche",
+      "why": "Inter-gNB (Xn) and positioning (NRPPa) fields."
+    },
+    {
+      "protocol": "(xnap|nrppa)",
+      "kind": "message",
+      "tier": "later",
+      "why": "Inter-gNB mobility (Xn) and positioning (NRPPa) are not needed for one cell."
+    },
+    {
+      "protocol": "(ngap|f1ap|e1ap|rrc)",
+      "kind": "message",
+      "id": "(ho_|handover|path_switch|resume|ue_context_suspend|mobility)",
+      "tier": "lab",
+      "why": "Mobility messages; matter for labs testing handover between cells."
+    },
+    {
+      "protocol": "(ngap|f1ap|e1ap|rrc)",
+      "kind": "message",
+      "id": "(trace|cell_traffic|deactiv_trace|loc_report|pws|warning)",
+      "tier": "lab",
+      "why": "Trace, location reporting and warning (ETWS/CMAS) messages that a lab or private-campus customer may ask for."
+    },
+    {
+      "protocol": "(ngap|f1ap|e1ap|rrc)",
+      "kind": "message",
+      "tier": "lab",
+      "why": "Protocol message that is generated but never sent or handled."
+    }
+  ],
+  "seed": {
+    "default_tier": "homelab",
+    "blocker_tier": "blocker",
+    "blocker_sections": [
+      "2 RACH and RRC connection",
+      "3 NAS and core",
+      "4 Data path"
+    ],
+    "why": "Listed in the phone-attach seed findings, so a phone can notice it is absent."
+  }
+}

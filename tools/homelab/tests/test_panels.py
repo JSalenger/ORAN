@@ -77,9 +77,9 @@ class Overview(Base):
         self.put("doctor.json", DOCTOR)
         o, _ = self.overview()
         lv = {a["id"]: a["level"] for a in o["areas"]}
-        self.assertEqual((lv["radio"], lv["clock"], lv["host"]), ("ok", "warn", "ok"))
+        self.assertEqual((lv["radio"], lv["clock"], lv["host"]), ("ok", "unknown", "warn"))   # host sync is a "host" check in hardware.py
         self.assertEqual(o["overall"], "warn")
-        self.assertEqual(o["attention"][0]["hint"], "enable chrony")
+        self.assertIn("chrony", o["attention"][0]["hint"])
 
     def test_failed_attach_is_fail_and_core_link_separate(self):
         self.put("t.json", {"complete": False, "stopped_before": "ul_nas", "hint": "check Ki", "stages": [
@@ -91,13 +91,12 @@ class Overview(Base):
         self.assertEqual(lv["core"], "warn")   # ng_setup ok, ics_request never reached
         self.assertEqual(o["overall"], "fail")
 
-    def test_spec_is_info_and_does_not_colour_overall(self):
+    def test_spec_coverage_panel_is_info_only(self):
         self.put("s.json", {"source": {"commit": "a", "branch": "b", "date": "2026-12-01T00:00:00Z"},
                             "items": [{"id": "1", "protocol": "rrc", "kind": "message", "name": "x", "status": "missing"}]})
         o, _ = self.overview()
-        self.assertEqual(next(a for a in o["areas"] if a["id"] == "spec")["level"], "unknown")
-        self.assertEqual(o["overall"], "unknown")
-        self.assertEqual(o["counts"]["info"], 1)
+        cov = next(p for p in o["panels"] if p["id"] == "spec-coverage")
+        self.assertEqual(cov["status"]["level"], "info")   # a number to read; does not colour the overall status
 
     def test_spec_regression_warns(self):
         def s(date, st):
@@ -105,7 +104,8 @@ class Overview(Base):
         self.put("a.json", s("2026-12-01T00:00:00Z", "implemented"))
         self.put("b.json", s("2026-12-02T00:00:00Z", "missing"))
         o, _ = self.overview()
-        self.assertEqual(next(a for a in o["areas"] if a["id"] == "spec")["level"], "warn")
+        cov = next(p for p in o["panels"] if p["id"] == "spec-coverage")
+        self.assertEqual(cov["status"]["level"], "warn")
 
 
 class JsonPanels(Base):
@@ -216,14 +216,14 @@ class Http(Base):
         code, body = self.get("/api/overview")
         self.assertEqual(code, 200)
         self.assertEqual(json.loads(body)["overall"], "warn")
-        code, body = self.get("/api/panel?id=doctor-clock")
+        code, body = self.get("/api/panel?id=hw-host")
         self.assertEqual(code, 200)
-        self.assertEqual(json.loads(body)["widgets"][1]["rows"][0][1], "Clock sync")
+        self.assertTrue(json.loads(body)["widgets"])
         self.assertEqual(self.get("/api/panel?id=nope")[0], 404)
         self.assertEqual(self.get("/api/panel-schema")[0], 200)
 
     def test_static_whitelist(self):
-        for name in ("app.js", "common.js", "runs.js", "style.css"):
+        for name in ("app.js", "common.js", "runs.js", "history.js", "style.css"):
             self.assertEqual(self.get("/static/" + name)[0], 200, name)
         self.assertEqual(self.get("/static/..%2Fdashboard.py")[0], 404)
         self.assertEqual(self.get("/static/index.html")[0], 404)

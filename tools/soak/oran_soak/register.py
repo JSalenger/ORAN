@@ -10,6 +10,7 @@ import os
 import re
 import sys
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "homelab"))
 from oran_homelab import trace as tr  # noqa: E402
@@ -75,6 +76,8 @@ class Register:
     def to_dict(self, log_lines: list[str]) -> dict:
         rep = tr.analyse(log_lines)
         d = json.loads(tr.to_json(rep))
+        d["kind"] = "soak"
+        d["generated_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         d["failures"] = [f.__dict__ for f in self.failures]
         mb = [m for _, m in self.mbps_samples]
         d["soak"] = {

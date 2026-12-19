@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "oran-report-1",
+  "title": "oran-homelab report manifest (support archive index)",
+  "type": "object",
+  "required": [
+    "kind",
+    "schema_version",
+    "tool_version",
+    "sections",
+    "files",
+    "redaction"
+  ],
+  "properties": {
+    "kind": {
+      "const": "report"
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "generated_at": {
+      "type": "string"
+    },
+    "tool_version": {
+      "type": "string"
+    },
+    "sections": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "enum": [
+              "included",
+              "missing",
+              "skipped"
+            ]
+          },
+          "file": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "bytes"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "redaction": {
+      "type": "object",
+      "required": [
+        "applied",
+        "counts"
+      ],
+      "properties": {
+        "applied": {
+          "type": "boolean"
+        },
+        "counts": {
+          "type": "object"
+        }
+      }
+    },
+    "label": {
+      "type": "string"
+    }
+  }
+}

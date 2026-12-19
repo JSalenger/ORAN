@@ -5,6 +5,7 @@ import json
 import tomllib
 
 from .backends import MockBackend, ProcessBackend, TestModeBackend
+from .meta import stamp
 from .runner import run
 
 
@@ -26,7 +27,7 @@ def main(argv=None) -> int:
     be = {"mock": MockBackend, "testmode": TestModeBackend}.get(kind, ProcessBackend)(sc)
     reg, lines = run(be, a.ues, a.duration, a.seed, a.traffic_every, a.time_scale if kind == "mock" else 1.0,
                      not a.keep_going, **sc.get("churn", {}))
-    d = reg.to_dict(lines)
+    d = stamp(reg.to_dict(lines), "soak")
     with open(a.json, "w") as f:
         json.dump(d, f, indent=2)
     print(reg.summary(d))

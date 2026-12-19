@@ -13,6 +13,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import sys
 import time
 from datetime import datetime, timezone
@@ -142,6 +143,20 @@ def run_docs(spec_path: str, soak: dict) -> dict:
     return {"attach-trace.json": rep, "spec-coverage.json": spec, "soak-mock.json": reg}
 
 
+def sample_history() -> dict:
+    """The week of dashboard history from tests/fixtures/dashboard. Attach runs are real tracer output; the rest is invented."""
+    base = os.path.join(ROOT, "tools", "homelab", "tests", "fixtures", "dashboard")
+    out = {}
+    for sub in sorted(os.listdir(base)):
+        for name in sorted(os.listdir(os.path.join(base, sub))):
+            with open(os.path.join(base, sub, name), encoding="utf-8") as f:
+                doc = json.load(f)
+            real = sub == "attach"
+            doc["label"] = (doc.get("label") or name[:-5]) + (" (real tracer output on recorded logs)" if real else " (INVENTED sample data)")
+            out[f"sample/{sub}/{name}"] = doc
+    return out
+
+
 def main() -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--spec", default=os.path.join(ROOT, "docs", "spec-coverage", "ocudu-dev.json"))
@@ -149,7 +164,9 @@ def main() -> int:
     os.makedirs(OUT, exist_ok=True)
     soak = soak_recording()
     os.makedirs(os.path.join(OUT, "runs"), exist_ok=True)
-    for name, doc in run_docs(a.spec, soak).items():
+    shutil.rmtree(os.path.join(OUT, "runs"), ignore_errors=True)
+    for name, doc in {**run_docs(a.spec, soak), **sample_history()}.items():
+        os.makedirs(os.path.dirname(os.path.join(OUT, "runs", name)), exist_ok=True)
         with open(os.path.join(OUT, "runs", name), "w", encoding="utf-8") as f:
             json.dump(doc, f, separators=(",", ":"))
     for name, doc in (("attach.json", attach_recording()), ("soak.json", soak), ("spec.json", spec_summary(a.spec))):
