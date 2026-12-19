@@ -237,7 +237,7 @@ class Monitor:
         pci = int(cm.get("pci", 0))
         prev = self._cell_prev.get(pci, {})
         self._cell_prev[pci] = dict(cm)
-        c = self.cells[pci] = {"pci": pci, "ts": ts, **{k: cm.get(k) for k in ("error_indication_count", "average_latency", "max_latency", "failed_dl_pdcch", "failed_ul_pdcch",
+        self.cells[pci] = {"pci": pci, "ts": ts, **{k: cm.get(k) for k in ("error_indication_count", "average_latency", "max_latency", "failed_dl_pdcch", "failed_ul_pdcch",
                                                                                  "msg3_nof_ok", "msg3_nof_nok", "msg3_nof_dtx", "total_prach_preambles", "late_dl_harqs", "late_ul_harqs")}}
         # The counters are cumulative in a run, so only growth between two reports is an alert.
         for key, title, hint in (("error_indication_count", "Scheduler error indications", "The MAC reported errors to the scheduler: usually the radio falling behind (USB, CPU governor)."),
