@@ -89,6 +89,9 @@
       "items": {
         "type": "string"
       }
+    },
+    "label": {
+      "type": "string"
     }
   }
 }

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 from . import SCHEMA_VERSION, __version__
@@ -66,7 +67,8 @@ def main(argv: list[str] | None = None) -> int:
     cross = None
     if args.seed and Path(args.seed).is_file():
         cross = cross_check(args.seed, scan["items"])
-    scan = {"kind": "spec_coverage", "schema_version": SCHEMA_VERSION, **scan}
+    scan = {"kind": "spec_coverage", "schema_version": SCHEMA_VERSION,
+            "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), **scan}
     scan["summary"] = summary(scan["items"])
     scan["tool"] = {"name": "oran-spec-coverage", "version": __version__}
     if cross is not None:

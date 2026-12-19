@@ -95,6 +95,13 @@ class Report(unittest.TestCase):
         self.assertIn("Setup has failures", out["html"])
         self.assertIn("plug it in", out["html"])
 
+    def test_levels_match_panel_levels(self):
+        from oran_homelab import panels
+        lv = rep.levels(self.sections())
+        self.assertEqual(lv["doctor"], panels.FAIL)
+        self.assertEqual(lv["trace"], panels.WARN)
+        self.assertIn(lv["trace"], panels.LEVELS)
+
     def test_html_escapes_log_content(self):
         out = rep.build({}, {"0-x.log": "<script>alert(1)</script>"})
         self.assertNotIn("<script>alert", out["html"])

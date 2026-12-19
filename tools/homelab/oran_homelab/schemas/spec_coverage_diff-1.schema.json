@@ -16,6 +16,9 @@
     },
     "generated_at": {
       "type": "string"
+    },
+    "label": {
+      "type": "string"
     }
   }
 }

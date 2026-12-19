@@ -1,6 +1,7 @@
 {
  "kind": "spec_coverage",
  "schema_version": 1,
+ "generated_at": "2026-12-18T23:47:37-05:00",
  "source": {
   "commit": "d9877af84fdbef1f8f033543323012e5b91b2efd",
   "branch": "claude/project-thread-gjqc2b",

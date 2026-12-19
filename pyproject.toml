@@ -35,7 +35,7 @@ oran_soak = "tools/soak/oran_soak"
 spec_coverage = "tools/spec_coverage/spec_coverage"
 
 [tool.setuptools.package-data]
-oran_homelab = ["dashboard_static/*", "schemas/*.json"]
+oran_homelab = ["dashboard_static/*", "schemas/*.json", "panel.schema.json"]
 spec_coverage = ["catalog/*.json"]
 
 # Shared lint and type-check settings for the Python tools under tools/.

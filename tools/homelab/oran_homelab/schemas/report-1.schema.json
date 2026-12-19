@@ -81,6 +81,9 @@
           "type": "object"
         }
       }
+    },
+    "label": {
+      "type": "string"
     }
   }
 }

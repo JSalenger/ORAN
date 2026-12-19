@@ -12,6 +12,7 @@ import zipfile
 from datetime import datetime, timezone
 
 from . import __version__
+from .panels import FAIL, INFO, OK, UNKNOWN, WARN, rollup
 from .redact import Redactor
 from .schemas import SCHEMA_VERSION, validate
 
@@ -108,8 +109,8 @@ h1{margin:0 0 4px}h2{margin:32px 0 8px;border-bottom:1px solid #d0d5db;padding-b
 .sub{color:#59636e}table{border-collapse:collapse;width:100%;background:#fff}
 th,td{border:1px solid #d9dde2;padding:5px 9px;text-align:left;vertical-align:top}th{background:#eef0f3}
 .pill{display:inline-block;border-radius:10px;padding:0 9px;font-weight:600;font-size:13px}
-.PASS,.ok{background:#d6f2dc;color:#14612a}.WARN,.warn{background:#fdf0c4;color:#7a5600}.FAIL,.bad{background:#fbd5d5;color:#8a1212}
-.na{background:#e4e7eb;color:#4a525a}
+.ok{background:#d6f2dc;color:#14612a}.warn{background:#fdf0c4;color:#7a5600}.fail{background:#fbd5d5;color:#8a1212}
+.info,.unknown{background:#e4e7eb;color:#4a525a}
 .bar{background:#e4e7eb;height:10px;border-radius:5px;min-width:120px}.bar>i{display:block;height:10px;border-radius:5px;background:#2c7be5}
 pre{background:#14181d;color:#d8dee4;padding:12px;overflow:auto;max-height:420px;font-size:12px}
 details{margin:8px 0}summary{cursor:pointer;font-weight:600}code{background:#e9ecef;padding:0 4px;border-radius:3px}
@@ -125,9 +126,12 @@ def pill(cls: str, text: str) -> str:
     return f'<span class="pill {e(cls)}">{e(text)}</span>'
 
 
+DOCTOR_LEVEL = {"PASS": OK, "WARN": WARN, "FAIL": FAIL}
+
+
 def _doctor(doc) -> str:
     n = {s: sum(r["status"] == s for r in doc["results"]) for s in ("PASS", "WARN", "FAIL")}
-    rows = "".join(f"<tr><td>{pill(r['status'], r['status'])}</td><td>{e(r['name'])}</td><td>{e(r['msg'])}"
+    rows = "".join(f"<tr><td>{pill(DOCTOR_LEVEL[r['status']], r['status'])}</td><td>{e(r['name'])}</td><td>{e(r['msg'])}"
                    + (f"<br><b>Fix:</b> {e(r['fix'])}" if r.get("fix") else "") + "</td></tr>"
                    for r in sorted(doc["results"], key=lambda r: ("FAIL", "WARN", "PASS").index(r["status"])))
     return f"<p>{n['PASS']} passed, {n['WARN']} warnings, {n['FAIL']} failed.</p><table><tr><th>Status</th><th>Check</th><th>Result</th></tr>{rows}</table>"
@@ -135,7 +139,7 @@ def _doctor(doc) -> str:
 
 def _register(doc) -> str:
     out = ["<table><tr><th></th><th>Attach stage</th></tr>"]
-    out += [f"<tr><td>{pill('ok', 'reached') if s['reached'] else pill('bad', 'not seen')}</td><td>{e(s['title'])}</td></tr>" for s in doc["stages"]]
+    out += [f"<tr><td>{pill(OK, 'reached') if s['reached'] else pill(FAIL, 'not seen')}</td><td>{e(s['title'])}</td></tr>" for s in doc["stages"]]
     out.append("</table>")
     if doc.get("complete"):
         out.append("<p>A full attach with a PDU session was seen.</p>")
@@ -164,7 +168,7 @@ def _soak(doc) -> str:
                        for f in sorted(doc["failures"], key=lambda f: f["t_s"])[:100])
         out.append(f"<table><tr><th>t (s)</th><th>Kind</th><th>Where</th><th>Count</th><th>Detail</th></tr>{rows}</table>")
     else:
-        out.append(f"<p>{pill('ok', 'No failures recorded')}</p>")
+        out.append(f"<p>{pill(OK, 'No failures recorded')}</p>")
     return "".join(out)
 
 
@@ -184,16 +188,27 @@ def _spec(doc) -> str:
     return "".join(out)
 
 
+def levels(docs) -> dict[str, str]:
+    """Health level per section, using the same levels as the dashboard panels."""
+    out = {}
+    if "doctor" in docs:
+        out["doctor"] = rollup(DOCTOR_LEVEL[r["status"]] for r in docs["doctor"]["results"])
+    if "trace" in docs:
+        out["trace"] = OK if docs["trace"]["complete"] else WARN
+    if "soak" in docs:
+        d = docs["soak"]
+        out["soak"] = FAIL if any(f["kind"] in ("crash", "assert") for f in d["failures"]) else WARN if d["failures"] else OK
+    if "spec_coverage" in docs:
+        out["spec_coverage"] = INFO
+    return out
+
+
+OVERALL = {OK: "No blocking problems found", WARN: "Needs a look", FAIL: "Setup has failures", UNKNOWN: "No data"}
+
+
 def _status_pill(docs) -> str:
-    d = docs.get("doctor")
-    if d and any(r["status"] == "FAIL" for r in d["results"]):
-        return pill("FAIL", "Setup has failures")
-    t = docs.get("trace")
-    if t and not t["complete"]:
-        return pill("WARN", "Attach did not complete")
-    if d or t:
-        return pill("PASS", "No blocking problems found")
-    return pill("na", "No data")
+    level = rollup(levels(docs).values())
+    return pill(level, OVERALL[level])
 
 
 def render_html(docs: dict, logs: dict, meta: dict, redacted: bool) -> str:
@@ -206,7 +221,7 @@ def render_html(docs: dict, logs: dict, meta: dict, redacted: bool) -> str:
             body.append(fn(docs[kind]))
         else:
             m = meta.get(kind, {})
-            body.append(f"<p>{pill('na', m.get('status', 'missing'))} {e(m.get('note', ''))}</p>")
+            body.append(f"<p>{pill(UNKNOWN, m.get('status', 'missing'))} {e(m.get('note', ''))}</p>")
     if logs:
         body.append("<h2>Logs (last lines)</h2>")
         body += [f"<details><summary>{e(n)}</summary><pre>{e(t)}</pre></details>" for n, t in logs.items()]
