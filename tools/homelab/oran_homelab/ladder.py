@@ -82,9 +82,11 @@ def _length(d: bytes, i: int):
 def decode_pdu(proto: str, d: bytes) -> dict | None:
     """Outer PDU of NGAP/F1AP/E1AP: {code, choice, name, ids}. None when the bytes are not a plausible PDU."""
     table = PROCS[proto][1]
-    if len(d) < 4 or d[0] & 0x9F:
+    # NGAP-PDU and E1AP-PDU are extensible CHOICEs of 3 (ext bit, then 2 bits); F1AP-PDU has 4 alternatives and no extension bit (2 bits).
+    f1 = proto == "f1ap"
+    if len(d) < 4 or d[0] & (0x3F if f1 else 0x9F):
         return None
-    choice, code = (d[0] >> 5) & 3, d[1]
+    choice, code = (d[0] >> (6 if f1 else 5)) & 3, d[1]
     if choice > 2:
         return None
     got = _length(d, 3)
@@ -182,7 +184,8 @@ def decode_mac(payload: bytes) -> dict | None:
     else:
         return None
     ue = ctx.get(0x03)
-    return {"uplink": direction == 0, "rnti_type": payload[2], "rnti": ctx.get(0x02), "du_ue": (ue - 1) if ue not in (None, 0, 0xFFFF) else None,
+    # ueid 8192 is OCUDU's INVALID_DU_UE_INDEX (a RNTI with no UE yet)
+    return {"uplink": direction == 0, "rnti_type": payload[2], "rnti": ctx.get(0x02), "du_ue": (ue - 1) if ue is not None and 0 < ue < 8192 else None,
             "subpdus": _mac_walk(payload[i:], direction == 0), "len": len(payload) - i}
 
 
@@ -408,6 +411,14 @@ def build(pcaps: list[str] | None = None, gnb_log: list[str] | None = None, core
             continue
         groups.setdefault(uf.find(e["_toks"][0]), []).append(e)
     loose = groups.pop(("loose",), [])
+    # A group made only of MAC events (random access of a UE that never got further, or a stray TA command) is not a UE:
+    # fold it into the UE whose time window holds it, otherwise keep it as a cell-level event.
+    real = {k: v for k, v in groups.items() if any(e["layer"] != "MAC" for e in v)}
+    for k, v in groups.items():
+        if k not in real:
+            host = next((r for r in real.values() if r[0]["t"] - 2 <= v[0]["t"] <= r[-1]["t"] + 2), None)
+            (host if host is not None else setup).extend(v)
+    groups = real
     t_end = events[-1]["t"]
     ues: list[dict] = []
     for root, evs in groups.items():
@@ -515,6 +526,10 @@ def format_text(doc: dict) -> str:
     out.append(f"{s['ues']} UE(s): {s['complete']} complete, {s['failed']} failed. NG Setup {'ok' if doc.get('ng_setup_ok') else 'not seen'}.")
     for f in doc.get("setup_failures", []):
         out.append(f"  SETUP FAILURE {f['message']}: {f['why']}")
+    if doc.get("setup"):
+        out.append("\nInterface setup and cell-level events:")
+        for e in doc["setup"][:40]:
+            out.append(f"   +{e['t']:9.4f}s  {e['frm']} -> {e['to']}  {e['layer']} {e['label']}"[:150])
     for u in doc["ues"]:
         out.append(f"\n{u['name']}  ids={u['ids']}  {u['outcome'].upper()}  ({u['messages']} messages over {u['duration_s']:.3f} s)")
         for i, e in enumerate(u["events"]):

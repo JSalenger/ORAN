@@ -39,7 +39,10 @@ class Pcap(unittest.TestCase):
         self.assertEqual(d["ids"], {"amf": 2**33 + 5, "ran": 300})
         self.assertEqual(ladder.decode_pdu("ngap", g.pdu(2, 21, []))["name"], "NGSetupFailure")
         self.assertEqual(ladder.decode_pdu("ngap", g.pdu(1, 14, []))["name"], "InitialContextSetupResponse")
-        self.assertEqual(ladder.decode_pdu("f1ap", g.pdu(0, 11, [g.uint_ie(41, 3, 2)]))["name"], "InitialULRRCMessageTransfer")
+        self.assertEqual(ladder.decode_pdu("f1ap", g.pdu(0, 11, [g.uint_ie(41, 3, 2)], shift=6))["name"], "InitialULRRCMessageTransfer")
+        # Real OCUDU F1AP bytes: successfulOutcome is 0x40 (no extension bit), so this is a Response, not a Failure.
+        self.assertEqual(ladder.decode_pdu("f1ap", g.pdu(1, 1, [], shift=6))["name"], "F1SetupResponse")
+        self.assertEqual(ladder.decode_pdu("f1ap", g.pdu(2, 5, [], shift=6))["name"], "UEContextSetupFailure")
         self.assertEqual(ladder.decode_pdu("e1ap", g.pdu(0, 8, [g.uint_ie(2, 1, 2), g.uint_ie(3, 1, 2)]))["ids"], {"cp": 1, "up": 1})
         self.assertIsNone(ladder.decode_pdu("ngap", b"\xff\x00\x00"))
         self.assertIsNone(ladder.decode_pdu("ngap", b"\x00\x0f\x00\x40"))  # length beyond the data
@@ -93,6 +96,15 @@ class Pcap(unittest.TestCase):
         self.assertEqual(doc["setup_failures"][0]["signature"], "ng_setup_failed")
         self.assertEqual(doc["summary"]["failed"], 1)
         self.assertFalse(doc["ng_setup_ok"])
+
+    def test_mac_only_random_access_is_not_a_ue(self):
+        p, m = self.path("ng.pcap"), self.path("mac.pcap")
+        g.pcap_file(p, [(T0, g.ngap(0, 15, ran=0)), (T0 + 0.1, g.ngap(0, 4, ran=0, amf=1))])
+        stray = g.mac_frame(True, 0x0039, 8192, bytes([0x34, 1, 2, 3, 4, 5, 6]))
+        g.pcap_file(m, [(T0 - 0.01, g.export_pdu("mac-nr-framed", stray)), (T0 + 30, g.export_pdu("mac-nr-framed", g.mac_frame(True, 0x003A, 8192, bytes([0x34, 1, 2, 3, 4, 5, 6]))))])
+        doc = ladder.build(pcaps=[p, m])
+        self.assertEqual(doc["summary"]["ues"], 1)
+        self.assertEqual(sum(e["layer"] == "MAC" for e in doc["setup"]), 1)
 
     def test_two_ues_are_separate(self):
         recs = [(T0, g.ngap(0, 15, ran=0)), (T0 + 0.1, g.ngap(0, 15, ran=1)), (T0 + 0.2, g.ngap(0, 4, ran=1, amf=9))]

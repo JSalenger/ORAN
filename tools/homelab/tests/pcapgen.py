@@ -18,9 +18,9 @@ def raw_ie(ie_id: int, body: bytes = b"\x00") -> bytes:
     return struct.pack(">H", ie_id) + b"\x00" + _len(len(body)) + body
 
 
-def pdu(choice: int, code: int, ies: list[bytes]) -> bytes:
+def pdu(choice: int, code: int, ies: list[bytes], shift: int = 5) -> bytes:
     body = b"\x00" + struct.pack(">H", len(ies)) + b"".join(ies)
-    return bytes([choice << 5, code, 0x00]) + _len(len(body)) + body
+    return bytes([choice << shift, code, 0x00]) + _len(len(body)) + body
 
 
 def export_pdu(name: str, payload: bytes) -> bytes:
@@ -48,7 +48,7 @@ def ngap(choice, code, ran=None, amf=None):
 
 def f1ap(choice, code, cu=None, du=None):
     ies = ([uint_ie(40, cu, 2)] if cu is not None else []) + ([uint_ie(41, du, 2)] if du is not None else [])
-    return export_pdu("f1ap", pdu(choice, code, ies))
+    return export_pdu("f1ap", pdu(choice, code, ies, shift=6))  # F1AP-PDU has no extension bit
 
 
 def e1ap(choice, code, cp=None, up=None):
