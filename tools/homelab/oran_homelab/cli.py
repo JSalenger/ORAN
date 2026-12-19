@@ -429,7 +429,7 @@ def cmd_dashboard(args, cfg, ctx) -> int:
         return demo.write_snapshot(args.snapshot)
     if getattr(args, "demo", False):
         from . import demo
-        return demo.serve_demo(args.host, args.port)
+        return demo.serve_demo(args.host, args.port, args.demo_fixtures)
     from . import dashboard
     routes = []
     if args.live:
@@ -502,6 +502,7 @@ def main(argv=None, host=None) -> int:
     p.add_argument("--host", default="127.0.0.1", help="dashboard: address to listen on (default this machine only)")
     p.add_argument("--port", type=int, default=8765, help="dashboard: port")
     p.add_argument("--demo", action="store_true", help="dashboard: replay a recorded CI attach and a simulated soak run (no hardware needed)")
+    p.add_argument("--demo-fixtures", action="store_true", help="dashboard --demo: also load INVENTED sample runs (doctor, soak, fuzz, bench) so every panel has data")
     p.add_argument("--snapshot", metavar="FILE", help="dashboard: write the demo as one self-contained HTML file and exit")
     p.add_argument("--out", help="report: where to write the .zip (the .html goes beside it; default ~/.oran-homelab/reports/)")
     p.add_argument("--soak", help="report: soak register JSON (default: newest soak output in --data)")

@@ -39,11 +39,12 @@ class DemoTest(unittest.TestCase):
         self.assertNotIn("</script>", json.dumps({"x": "</script>"}).replace("</", "<\\/"))
 
     def test_demo_runs_are_accepted_by_the_dashboard_store(self):
-        runs = dashboard.Store(os.path.join(demo.DATA_DIR, "runs")).scan()
-        self.assertTrue({dashboard.SPEC, dashboard.REGISTER, dashboard.DOCTOR} <= {r["kind"] for r in runs})
-        invented = [r for r in runs if r["id"].startswith("runs/sample/") or r["id"].startswith("sample/")]
-        self.assertTrue(invented)
-        self.assertTrue(all(("INVENTED" in r["label"]) or ("real tracer" in r["label"]) for r in invented))
+        real = dashboard.Store(os.path.join(demo.DATA_DIR, "runs")).scan()
+        self.assertEqual({r["kind"] for r in real}, {dashboard.SPEC, dashboard.REGISTER})
+        self.assertFalse([r for r in real if "INVENTED" in r["label"] or "mock" in r["label"]])
+        extra = dashboard.Store(os.path.join(demo.DATA_DIR, "fixtures")).scan()
+        self.assertTrue(extra)
+        self.assertTrue(all(("INVENTED" in r["label"]) or ("real tracer" in r["label"]) or ("simulated" in r["label"]) for r in extra))
 
     def test_demo_server_serves_page_and_raw_dashboard(self):
         import shutil
@@ -61,7 +62,7 @@ class DemoTest(unittest.TestCase):
         try:
             base = f"http://127.0.0.1:{s.server_address[1]}"
             self.assertIn(b"ORAN gNB status", urllib.request.urlopen(base + "/").read())
-            self.assertGreater(len(json.load(urllib.request.urlopen(base + "/api/runs"))["runs"]), 3)
+            self.assertEqual(len(json.load(urllib.request.urlopen(base + "/api/runs"))["runs"]), 2)
         finally:
             s.shutdown()
             s.server_close()

@@ -140,7 +140,7 @@ def run_docs(spec_path: str, soak: dict) -> dict:
     spec.update(kind="spec_coverage", generated_at=spec["source"]["date"], label="OCUDU dev (messages, SIBs, MAC CEs only)")
     reg = {"kind": "soak_register", "generated_at": "2026-12-19T19:05:00Z", "label": "mock soak, simulated RAN", "complete": True, "stages": [],
            "signatures": {}, "failures": soak["failures"], "soak": soak["summary"]}
-    return {"attach-trace.json": rep, "spec-coverage.json": spec, "soak-mock.json": reg}
+    return {"runs/attach-trace.json": rep, "runs/spec-coverage.json": spec, "fixtures/soak-mock.json": reg}
 
 
 def sample_history() -> dict:
@@ -153,7 +153,7 @@ def sample_history() -> dict:
                 doc = json.load(f)
             real = sub == "attach"
             doc["label"] = (doc.get("label") or name[:-5]) + (" (real tracer output on recorded logs)" if real else " (INVENTED sample data)")
-            out[f"sample/{sub}/{name}"] = doc
+            out[f"fixtures/sample/{sub}/{name}"] = doc
     return out
 
 
@@ -163,11 +163,11 @@ def main() -> int:
     a = p.parse_args()
     os.makedirs(OUT, exist_ok=True)
     soak = soak_recording()
-    os.makedirs(os.path.join(OUT, "runs"), exist_ok=True)
-    shutil.rmtree(os.path.join(OUT, "runs"), ignore_errors=True)
+    for d in ("runs", "fixtures"):
+        shutil.rmtree(os.path.join(OUT, d), ignore_errors=True)
     for name, doc in {**run_docs(a.spec, soak), **sample_history()}.items():
-        os.makedirs(os.path.dirname(os.path.join(OUT, "runs", name)), exist_ok=True)
-        with open(os.path.join(OUT, "runs", name), "w", encoding="utf-8") as f:
+        os.makedirs(os.path.dirname(os.path.join(OUT, name)), exist_ok=True)
+        with open(os.path.join(OUT, name), "w", encoding="utf-8") as f:
             json.dump(doc, f, separators=(",", ":"))
     for name, doc in (("attach.json", attach_recording()), ("soak.json", soak), ("spec.json", spec_summary(a.spec))):
         with open(os.path.join(OUT, name), "w", encoding="utf-8") as f:

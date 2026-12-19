@@ -46,12 +46,14 @@ def write_snapshot(path: str) -> int:
     return 0
 
 
-def serve_demo(host: str, port: int) -> int:
+def serve_demo(host: str, port: int, fixtures: bool = False) -> int:
     """Serves the replay page at / and the raw dashboard, fed with the same recorded runs, at /dashboard."""
     from . import dashboard
 
     tmp = tempfile.mkdtemp(prefix="oran-demo-")
     shutil.copytree(os.path.join(DATA_DIR, "runs"), os.path.join(tmp, "runs"))
+    if fixtures:  # invented history and a simulated soak run, so every panel has something to draw
+        shutil.copytree(os.path.join(DATA_DIR, "fixtures"), os.path.join(tmp, "fixtures"))
     inner = dashboard.make_handler(dashboard.Store(tmp))
 
     class Handler(inner):  # type: ignore[valid-type, misc]
@@ -73,7 +75,8 @@ def serve_demo(host: str, port: int) -> int:
             return super().do_GET()
 
     srv = ThreadingHTTPServer((host, port), Handler)
-    print(f"Demo on http://{host}:{srv.server_address[1]}/  (recorded runs, nothing is live). Raw dashboard on /dashboard. Ctrl-C to stop.")
+    note = " with INVENTED sample runs" if fixtures else " (real data only; other panels wait for data)"
+    print(f"Demo on http://{host}:{srv.server_address[1]}/  (recorded runs, nothing is live). Raw dashboard on /dashboard{note}. Ctrl-C to stop.")
     if host not in ("127.0.0.1", "localhost", "::1"):
         print("Warning: listening beyond this machine. There is no login.", file=sys.stderr)
     try:
