@@ -119,6 +119,28 @@ class BrokerTest(unittest.TestCase):
             else:
                 self.assertEqual(out[0].real, m - d0_blocks + 1, f"UE uplink block {m - d0_blocks} must land at gNB block {m}")
 
+    def test_uplink_already_past_ue_time_zero_drops_the_late_part(self):
+        gnb_tx = FakeRep(self.ctx, counter())
+        counter_ul = FakeRep(self.ctx, counter())
+        self.fakes += [gnb_tx, counter_ul]
+        ue = UEPort("tcp://127.0.0.1:*", counter_ul.endpoint)
+        self.broker = Broker(gnb_tx.endpoint, LO, [ue], block_samples=N, log=lambda m: None).start()
+        self.gnb_rx = Puller(self.ctx, self.broker.gnb_rx_endpoint)
+        ue_rx = Puller(self.ctx, ue.rx_endpoint)
+        time.sleep(0.2)
+        ue_rx.block()
+        self.broker.ul_total = ue.d0 + 3 * N  # the gNB uplink is 3 blocks past the UE's time 0 (gNB rx ahead of tx)
+        out = self.gnb_rx.block()
+        self.assertEqual(out[0].real, 4)  # UE uplink block 3 (value 4) lands here; blocks 0..2 were in the past
+
+    def test_stuck_ue_does_not_stall_the_downlink(self):
+        self.make(idle_s=5.0)
+        self.ue_rx[0].block()  # ue0 joins, then never pulls again
+        before = self.broker.stats["dl_blocks"]
+        time.sleep(1.0)
+        self.assertGreater(self.broker.stats["dl_blocks"] - before, 50)
+        self.assertGreater(self.broker.stats["dl_dropped"], 0)
+
     def test_downlink_fan_out_with_pathloss(self):
         self.make(pathloss=(0.0, 20.0))
         for _ in range(5):

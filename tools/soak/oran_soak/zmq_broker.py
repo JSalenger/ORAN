@@ -46,6 +46,8 @@ class UEPort:
     rx_endpoint: str = ""
     was_active: bool = False
     d0: int | None = None  # gNB sample position of the UE's first downlink sample: UE time t is gNB time d0 + t, both ways
+    aligned: bool = False  # the uplink skip for this join has been worked out
+    skip: int = 0  # UE uplink samples that are already in the gNB's past and must be dropped
     reset_tx: bool = False  # set when the UE (re)joins: drop its old uplink stream
 
 
@@ -147,10 +149,19 @@ class Broker:
             for ue in self.ues:
                 if not self._active(ue, now):
                     continue
-                try:
-                    ue.dl_q.put((start, _scale(buf, ue.dl_pathloss_db)), timeout=self.idle_s)  # backpressure keeps UEs in lockstep
-                except queue.Full:
-                    self.stats["dl_dropped"] += 1
+                item = (start, _scale(buf, ue.dl_pathloss_db))
+                while True:
+                    try:
+                        ue.dl_q.put_nowait(item)
+                        break
+                    except queue.Full:
+                        # A UE that stopped pulling (killed, or stuck) must not stall the gNB: its tx ring would fill and the
+                        # whole radio would run into overflow. Drop that UE's oldest block instead.
+                        self.stats["dl_dropped"] += 1
+                        try:
+                            ue.dl_q.get_nowait()
+                        except queue.Empty:
+                            pass
         req.close()
 
     def _ue_rx_loop(self, i: int):
@@ -163,6 +174,7 @@ class Broker:
                 while not ue.dl_q.empty():
                     ue.dl_q.get_nowait()
                 ue.d0 = None
+                ue.aligned = False
                 ue.reset_tx = True
             ue.last_req = time.monotonic()
             self._track(i, ue)
@@ -243,6 +255,16 @@ class Broker:
                 # UE time 0 is gNB time d0, so the UE's first uplink sample goes to gNB uplink position d0. Without this the
                 # uplink would be shifted by however many blocks the UE joined late, and a shift of even 1 ms puts the PRACH
                 # preamble outside the gNB's detection window.
+                if not ue.aligned:
+                    ue.aligned = True
+                    ue.skip = max(self.ul_total - ue.d0, 0)  # the gNB uplink is already past the UE's time 0: drop that part
+                while ue.skip > 0:
+                    k = min(ue.skip, n)
+                    if self._take(ue, k) is None:
+                        break
+                    ue.skip -= k
+                if ue.skip > 0:
+                    continue
                 pre = min(max(ue.d0 - self.ul_total, 0), n)
                 if pre == n:
                     continue
