@@ -6,3 +6,6 @@ compile_commands.json
 .idea/
 *.swp
 .DS_Store
+__pycache__/
+*.pyc
+tools/homelab/homelab.toml
