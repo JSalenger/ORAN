@@ -299,13 +299,44 @@ def cmd_selftest(args, cfg, ctx) -> int:
     return cmd_trace(args, cfg, ctx)
 
 
+def cmd_ladder(args, cfg, ctx) -> int:
+    """Per-UE message ladder from the gNB pcaps and logs; exit 1 when any UE or setup failed."""
+    import glob
+    from . import ladder
+    from .ladder_svg import render_ue
+    pcaps = [os.path.expanduser(p) for p in args.pcap] or sorted(glob.glob("/tmp/gnb_*.pcap"))
+    read = lambda path: open(os.path.expanduser(path), encoding="utf-8", errors="replace").read().splitlines() if os.path.exists(os.path.expanduser(path)) else None  # noqa: E731
+    gnb = read(args.gnb_log)
+    cores = [x for x in (read(p) for p in args.core_log) if x]
+    if not pcaps and not gnb:
+        print("No pcaps or gNB log found. Enable the pcap section in the gNB config (`oran-homelab render` does) and pass --pcap FILE (repeatable) or --gnb-log.", file=sys.stderr)
+        return 2
+    try:
+        doc = ladder.build(pcaps=pcaps, gnb_log=gnb, core_logs=cores, log_utc_offset_hours=args.log_utc_offset)
+    except (OSError, ValueError) as e:
+        print(f"cannot read capture: {e}", file=sys.stderr)
+        return 2
+    print(ladder.format_text(doc))
+    if args.json:
+        write_json(args.json, {**doc, "generated_at": now_iso()})
+        print(f"\nwrote {args.json}")
+    if args.svg_dir:
+        os.makedirs(args.svg_dir, exist_ok=True)
+        for u in doc["ues"]:
+            path = os.path.join(args.svg_dir, f"ue{u['index']}.svg")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(render_ue(doc, u))
+            print(f"wrote {path}")
+    return 1 if doc["summary"]["failed"] or not doc["summary"]["ues"] else 0
+
+
 def cmd_dashboard(args, cfg, ctx) -> int:
     """Serves the diagnostics dashboard over a folder of tool JSON outputs (trace/doctor/soak/spec-coverage)."""
     from . import dashboard
     return dashboard.serve(os.path.expanduser(args.data), args.host, args.port)
 
 
-COMMANDS = {"dashboard": cmd_dashboard, "check-config": cmd_check_config, "selftest": cmd_selftest, "trace": cmd_trace, "doctor": cmd_doctor, "render": cmd_render, "install-core": cmd_install_core,
+COMMANDS = {"dashboard": cmd_dashboard, "ladder": cmd_ladder, "check-config": cmd_check_config, "selftest": cmd_selftest, "trace": cmd_trace, "doctor": cmd_doctor, "render": cmd_render, "install-core": cmd_install_core,
             "apply-core": cmd_apply_core, "provision": cmd_provision, "program-sim": cmd_program_sim, "nat": cmd_nat, "persist-nat": cmd_persist_nat, "unpersist-nat": cmd_unpersist_nat, "up": cmd_up}
 
 
@@ -316,6 +347,9 @@ def main(argv=None, host=None) -> int:
     p.add_argument("--gnb-log", default="/tmp/gnb.log", help="trace: gNB log file")
     p.add_argument("--core-log", action="append", default=[], help="trace: extra core log, e.g. /var/log/open5gs/amf.log (repeatable)")
     p.add_argument("--json", help="trace/doctor: also write the machine-readable report here")
+    p.add_argument("--pcap", action="append", default=[], help="ladder: gNB pcap (ngap/f1ap/e1ap/mac), repeatable; default /tmp/gnb_*.pcap")
+    p.add_argument("--svg-dir", help="ladder: also write one SVG ladder per UE into this folder")
+    p.add_argument("--log-utc-offset", type=float, default=0.0, help="ladder: hours the logs' local clock is ahead of UTC (only needed with logs and no pcap)")
     p.add_argument("--timeout", type=int, default=40, help="selftest: seconds to wait for the attach")
     p.add_argument("--sim-index", type=int, default=0, help="program-sim: which [[sim]] entry to write (0 is the first)")
     p.add_argument("--reader", type=int, default=0, help="program-sim: PC/SC reader number")
@@ -328,6 +362,8 @@ def main(argv=None, host=None) -> int:
     args = p.parse_args(argv)
     if args.command == "dashboard":  # needs no homelab.toml
         return cmd_dashboard(args, None, None)
+    if args.command == "ladder":
+        return cmd_ladder(args, None, None)
     try:
         cfg = load(args.config)
     except OSError as e:

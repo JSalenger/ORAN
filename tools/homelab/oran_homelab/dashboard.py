@@ -4,6 +4,7 @@ Reads three kinds of file (detected from content, so file names do not matter):
   - spec coverage     `python -m spec_coverage scan --json`   (keys: source, items, summary)
   - failure register  `oran-homelab trace --json`, `oran-soak --json`, fuzz importer output (keys: stages / signatures / failures)
   - doctor            `oran-homelab doctor --json`            (key: kind == "doctor")
+  - attach ladder     `oran-homelab ladder --json`            (key: kind == "attach_ladder")
 Standard library only. Binds to 127.0.0.1 unless told otherwise; the folder is only read, never written.
 """
 
@@ -16,7 +17,7 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-SPEC, REGISTER, DOCTOR = "spec_coverage", "failure_register", "doctor"
+SPEC, REGISTER, DOCTOR, LADDER = "spec_coverage", "failure_register", "doctor", "attach_ladder"
 MAX_FILE_BYTES = 64 * 1024 * 1024
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dashboard_static")
 # Statuses that count as "the stack has this feature", used for coverage percentages.
@@ -26,6 +27,8 @@ HAVE = ("implemented",)
 def classify(doc) -> str | None:
     if not isinstance(doc, dict):
         return None
+    if doc.get("kind") == LADDER and isinstance(doc.get("ues"), list):
+        return LADDER
     if doc.get("kind") == DOCTOR and isinstance(doc.get("results"), list):
         return DOCTOR
     if isinstance(doc.get("items"), list) and isinstance(doc.get("source"), dict):
@@ -69,6 +72,9 @@ def headline(kind: str, doc: dict) -> dict:
         rows = [r for r in spec_rows(doc) if r["kind"] == "message"]
         tot, have = sum(r["scoped"] for r in rows), sum(r["counts"].get("implemented", 0) for r in rows)
         return {"message_implemented_pct": round(100 * have / tot, 1) if tot else None, "items": len(doc["items"])}
+    if kind == LADDER:
+        s = doc.get("summary") or {}
+        return {"ues": s.get("ues", 0), "complete": s.get("complete", 0), "failed": s.get("failed", 0)}
     if kind == DOCTOR:
         n = {s: sum(r.get("status") == s for r in doc["results"]) for s in ("PASS", "WARN", "FAIL")}
         return {"pass": n["PASS"], "warn": n["WARN"], "fail": n["FAIL"]}
@@ -128,6 +134,10 @@ def detail(kind: str, doc: dict) -> dict:
                 "cross_check": doc.get("seed_cross_check") or []}
     if kind == DOCTOR:
         return {"kind": kind, "results": doc["results"]}
+    if kind == LADDER:  # events stay server side: the page shows each UE as an SVG from /api/ladder.svg
+        return {"kind": kind, "summary": doc.get("summary") or {}, "sources": doc.get("sources") or {}, "setup_failures": doc.get("setup_failures") or [],
+                "clock_offset_s": doc.get("clock_offset_s"),
+                "ues": [{k: u.get(k) for k in ("index", "name", "ids", "outcome", "why", "evidence", "stages", "messages", "duration_s", "linked_by")} for u in doc["ues"]]}
     sigs = [{"id": k, "count": v.get("count", 0), "hint": v.get("hint", ""), "example": v.get("example", "")}
             for k, v in (doc.get("signatures") or {}).items()]
     sigs.sort(key=lambda s: -s["count"])
@@ -215,6 +225,13 @@ def make_handler(store: Store):
             if url.path == "/api/run":
                 got = store.load(q.get("id", "")) if _RUN_ID.match(q.get("id", "")) else None
                 return self._json({"id": q["id"], **detail(*got)}) if got else self._json({"error": "unknown run"}, 404)
+            if url.path == "/api/ladder.svg":
+                got = store.load(q.get("id", "")) if _RUN_ID.match(q.get("id", "")) else None
+                ue = next((u for u in got[1].get("ues", []) if str(u.get("index")) == q.get("ue")), None) if got and got[0] == LADDER else None
+                if not ue:
+                    return self._json({"error": "unknown run or UE"}, 404)
+                from .ladder_svg import render_ue
+                return self._send(200, render_ue(got[1], ue).encode(), "image/svg+xml")
             if url.path == "/api/diff":
                 ga = store.load(q.get("a", "")) if _RUN_ID.match(q.get("a", "")) else None
                 gb = store.load(q.get("b", "")) if _RUN_ID.match(q.get("b", "")) else None

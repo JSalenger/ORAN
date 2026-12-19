@@ -108,6 +108,7 @@ WIDGETS = {
     "table": {"title": "str?", "columns": "[str]", "rows": "[[cell]]"},
     "list": {"title": "str?", "items": "[str]"},
     "series": {"title": "str?", "unit": "str?", "points": "[{t: iso time, v: number}]"},
+    "image": {"title": "str?", "src": "same-origin URL of an image or SVG", "alt": "str"},
 }
 
 
