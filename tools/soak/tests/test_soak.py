@@ -45,5 +45,19 @@ class SoakTest(unittest.TestCase):
         self.assertLess(r["soak"]["duration_s"], 300)
 
 
+class FuzzImportTest(unittest.TestCase):
+    def test_parse_and_merge(self):
+        from oran_soak import fuzz
+        d = tempfile.mkdtemp()
+        log = os.path.join(d, "ngap_pdu_decoder_fuzzer.log")
+        open(log, "w").write("==1==ERROR: AddressSanitizer: heap-buffer-overflow\nSUMMARY: AddressSanitizer: heap-buffer-overflow "
+                             "foo.cpp:12 in decode\nartifact_prefix='./'; Test unit written to ./crash-abc\n")
+        found = fuzz.parse_log(log)
+        self.assertEqual(found[0]["component"], "ngap_pdu_decoder_fuzzer")
+        self.assertEqual(found[0]["artifact"], "./crash-abc")
+        reg = fuzz.merge(fuzz.merge({"failures": []}, found), found)
+        self.assertEqual(reg["failures"][0]["count"], 2)
+
+
 if __name__ == "__main__":
     unittest.main()
