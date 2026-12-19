@@ -15,8 +15,9 @@ g = render_gnb(cfg, zmq=True)
 # In the container network the AMF is the core container, not loopback.
 g = g.replace("addrs: 127.0.0.5", "addrs: 10.53.1.2").replace("bind_addrs: 127.0.0.1", "bind_addrs: 10.53.1.1")
 g = g.replace("/tmp/gnb.log", "/out/gnb.log").replace("/tmp/gnb_ngap.pcap", "/out/gnb_ngap.pcap")
+g = g.replace("all_level: warning", "all_level: info")  # CI wants the detail for debugging
 open("/tmp/gnb.yml", "w").write(g)
-u = render_srsue(cfg).replace("/tmp/ue.log", "/out/ue.log")
+u = render_srsue(cfg).replace("/tmp/ue.log", "/out/ue.log").replace("all_level = warning", "all_level = info")
 open("/tmp/ue.conf", "w").write(u)
 PY
 ip netns add ue1 2>/dev/null || true

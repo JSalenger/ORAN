@@ -79,7 +79,20 @@ jobs:
           docker compose logs --no-color mongo > out/mongo.log
           exit 0
 
+      - name: Show logs
+        if: always()
+        working-directory: ci/attach/out
+        run: |
+          for f in ue.stdout.log ue.log ue_ip.log ping.log; do echo "::group::$f"; tail -n 80 "$f" 2>/dev/null; echo "::endgroup::"; done
+          echo "::group::gnb.log (warnings, errors, RRC, NGAP)"
+          grep -E "\[(W|E)\]|RRC|NGAP|ngap|rrc" gnb.log | head -150
+          echo "::endgroup::"
+          echo "::group::core.log (AMF/SMF/UPF, no SBI chatter)"
+          grep -E "\[(amf|smf|upf)\]" core.log | head -150
+          echo "::endgroup::"
+
       - name: Trace the attach
+        shell: bash
         working-directory: tools/homelab
         run: |
           python3 -m oran_homelab trace -c ../../ci/attach/homelab.toml \
