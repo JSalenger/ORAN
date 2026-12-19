@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ORAN gNB status</title>
+<meta name="claude:search" content="Status dashboard for an open source 5G base station (gNB) project. Tabs show what works and how well it is proven, a replay of a recorded simulated phone attach, a simulated soak run, a list of missing 5G spec features, and merged work. Light and dark themed tables, charts and a message ladder.">
+<style>
+:root{--bg:#fff;--fg:#1d2433;--mut:#5b6577;--line:#d9dee7;--card:#f6f8fb;--ok:#1a7f4b;--warn:#a15c00;--bad:#b42318;--info:#2557b8;--okbg:#e5f4ec;--warnbg:#fdf1de;--badbg:#fbe9e7;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#12161d;--fg:#e6e9ef;--mut:#9aa4b5;--line:#2b3340;--card:#1a202a;--ok:#4cc38a;--warn:#e5a54b;--bad:#f2766b;--info:#7aa7ff;--okbg:#17302480;--warnbg:#3a2a0f80;--badbg:#3d1c1880}}
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--fg)}
+a{color:var(--info)}
+header{padding:14px 20px 0;max-width:1200px;margin:auto}
+header h1{font-size:20px;margin:0}header p{margin:2px 0 10px;color:var(--mut)}
+.banner{background:var(--warnbg);border:1px solid var(--warn);border-radius:8px;padding:8px 12px;margin:10px 0;font-size:14px}
+nav{display:flex;gap:4px;flex-wrap:wrap;border-bottom:1px solid var(--line)}
+nav button{font:inherit;color:var(--mut);background:none;border:0;border-bottom:3px solid transparent;padding:8px 12px;cursor:pointer}
+nav button[aria-selected=true]{color:var(--fg);border-color:var(--info);font-weight:600}
+main{max-width:1200px;margin:auto;padding:16px 20px 60px}
+section[hidden]{display:none}
+h2{font-size:17px;margin:20px 0 8px}h3{font-size:14px;margin:16px 0 6px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.tile b{display:block;font-size:26px;line-height:1.2;font-variant-numeric:tabular-nums}.tile span{color:var(--mut);font-size:13px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px;margin:10px 0}
+table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:5px 8px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--mut);font-weight:600}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+.pill{display:inline-block;padding:0 8px;border-radius:10px;font-size:12px;border:1px solid currentColor;white-space:nowrap}
+.ci_sim,.implemented{color:var(--ok)}.unit,.test_only{color:var(--info)}.code,.packed_unused{color:var(--warn)}.gap,.missing{color:var(--bad)}
+.mut{color:var(--mut)}
+button.b,select,input[type=search]{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:4px 10px}
+button.b{cursor:pointer}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0}
+code,pre,.log{font:12.5px ui-monospace,monospace}
+.cmd{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:4px 8px;display:block;overflow-x:auto;white-space:pre;margin:4px 0}
+.grid3{display:grid;grid-template-columns:260px 1fr 1fr;gap:12px}
+@media(max-width:1000px){.grid3{grid-template-columns:1fr}}
+.stages{list-style:none;margin:0;padding:0}.stages li{padding:3px 0 3px 24px;position:relative;color:var(--mut);font-size:13.5px}
+.stages li::before{content:"";position:absolute;left:4px;top:8px;width:10px;height:10px;border-radius:50%;border:2px solid var(--line)}
+.stages li.on{color:var(--fg)}.stages li.on::before{background:var(--ok);border-color:var(--ok)}
+.stages li.now::before{box-shadow:0 0 0 4px var(--okbg)}
+.log{height:360px;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:4px 6px}
+.log div{white-space:pre-wrap;word-break:break-all}.log .core{color:var(--info)}.log .gnb{color:var(--fg)}.log .W{color:var(--warn)}.log .E{color:var(--bad)}.log .skip{color:var(--mut);font-style:italic}
+svg text{fill:var(--mut);font-size:11px}svg .lbl{fill:var(--fg)}
+.bar{display:flex;height:10px;border-radius:3px;overflow:hidden;background:var(--line);min-width:120px}
+.bar i{display:block;height:100%}
+.hbar{display:inline-flex;gap:10px;font-size:12px;color:var(--mut);flex-wrap:wrap}
+.hbar u{text-decoration:none}
+.dot{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px;vertical-align:baseline}
+input[type=range]{flex:1;min-width:120px}
+</style>
+</head>
+<body>
+<header>
+  <h1>ORAN gNB status</h1>
+  <p id="sub"></p>
+  <div class="banner" role="note"><b>Honest status:</b> <span id="ota"></span></div>
+  <nav id="tabs" role="tablist"></nav>
+</header>
+<main>
+<section id="overview"></section>
+<section id="attach" hidden></section>
+<section id="soak" hidden></section>
+<section id="spec" hidden></section>
+<section id="work" hidden></section>
+<section id="howto" hidden></section>
+</main>
+<script id="demo-data" type="application/json">/*__DEMO_DATA__*/null</script>
+<script>
+"use strict";
+const D = JSON.parse(document.getElementById("demo-data").textContent);
+const $ = id => document.getElementById(id);
+// Everything is written with textContent / createTextNode: log lines and titles are untrusted.
+function el(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) { if (k === "class") e.className = v; else if (k === "on") for (const [ev, f] of Object.entries(v)) e.addEventListener(ev, f); else e.setAttribute(k, v); }
+  for (const k of kids.flat()) if (k != null) e.append(k.nodeType ? k : document.createTextNode(String(k)));
+  return e;
+}
+const svgNS = "http://www.w3.org/2000/svg";
+function sv(tag, attrs, text) { const e = document.createElementNS(svgNS, tag); for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v); if (text != null) e.textContent = text; return e; }
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const LEVEL = Object.fromEntries(D.progress.evidence_levels.map(l => [l.id, l]));
+const pill = id => el("span", {class: "pill " + id, title: LEVEL[id].meaning}, LEVEL[id].label);
+
+$("sub").textContent = D.progress.headline;
+$("ota").textContent = D.progress.ota + " Snapshot built " + D.generated + (D.live ? " (replaying locally)." : ".");
+
+const TABS = [["overview", "Overview"], ["attach", "Attach replay"], ["soak", "Soak run"], ["spec", "Spec gaps"], ["work", "Work landed"], ["howto", "How to use this"]];
+const onShow = {};
+TABS.forEach(([id, label]) => $("tabs").append(el("button", {role: "tab", "aria-selected": id === "overview", "data-tab": id, on: {click: () => show(id)}}, label)));
+if (D.live) $("tabs").append(el("a", {href: "/runs", style: "margin-left:auto;padding:8px 12px"}, "Raw run viewer"));
+function show(id) {
+  for (const [t] of TABS) { $(t).hidden = t !== id; document.querySelector(`[data-tab=${t}]`).setAttribute("aria-selected", t === id); }
+  history.replaceState(null, "", "#" + id);
+  for (const [k, f] of Object.entries(onShow)) f(k === id);
+}
+
+// ---------- Overview ----------
+(function () {
+  const root = $("overview"), p = D.progress, att = D.attach, spec = D.spec;
+  const msg = spec.rows.filter(r => r.kind === "message"), tot = msg.reduce((a, r) => a + r.scoped, 0), have = msg.reduce((a, r) => a + (r.counts.implemented || 0), 0);
+  const merged = p.prs.length, stages = att.stages.length;
+  root.append(el("div", {class: "tiles"},
+    tile(stages + " / " + stages, "attach stages reached in the simulated CI attach (no radio)"),
+    tile("0", "over-the-air tests so far"),
+    tile(Math.round(1000 * have / tot) / 10 + "%", "of protocol messages OCUDU's hand-written code references (heuristic)"),
+    tile(String(merged), "pull requests landed across ORAN and the OCUDU fork"),
+    tile(String(spec.gaps.filter(g => g.status === "missing").length), "spec items missing entirely (messages, SIBs, MAC CEs)")));
+  root.append(el("h2", {}, "What works and how well it is proven"));
+  root.append(el("p", {class: "mut"}, "Every line carries the strongest evidence we have for it. Hover a label for what it means."));
+  root.append(el("div", {class: "row"}, p.evidence_levels.map(l => el("span", {}, pill(l.id), " ", el("span", {class: "mut"}, l.meaning.split(".")[0] + ".  ")))));
+  const areas = [...new Set(p.features.map(f => f.area))];
+  for (const a of areas) {
+    root.append(el("h3", {}, a));
+    root.append(el("table", {}, el("tbody", {}, p.features.filter(f => f.area === a).map(f =>
+      el("tr", {}, el("td", {style: "width:34%"}, f.name), el("td", {style: "width:170px"}, pill(f.level)), el("td", {class: "mut"}, f.note))))));
+  }
+  root.append(el("h2", {}, "Next"), el("ul", {}, p.next.map(n => el("li", {}, n))));
+  function tile(b, s) { return el("div", {class: "tile"}, el("b", {}, b), el("span", {}, s)); }
+})();
+
+// ---------- Attach replay ----------
+(function () {
+  const root = $("attach"), A = D.attach, ev = A.events;
+  const stageLi = {}, ul = el("ul", {class: "stages"}, A.stages.map(s => (stageLi[s.id] = el("li", {}, s.title))));
+  const log = el("div", {class: "log", "aria-live": "off"});
+  const ladder = sv("svg", {viewBox: "0 0 360 560", width: "100%", role: "img", "aria-label": "Message ladder between phone, gNB and core"});
+  const X = {UE: 50, gNB: 180, AMF: 310};
+  for (const [n, x] of Object.entries(X)) { ladder.append(sv("text", {x, y: 14, "text-anchor": "middle", class: "lbl", "font-weight": "600"}, n === "AMF" ? "Core (AMF)" : n === "UE" ? "Phone (srsUE)" : "gNB")); ladder.append(sv("line", {x1: x, x2: x, y1: 22, y2: 556, stroke: css("--line"), "stroke-width": 1})); }
+  const lad = sv("g", {}); ladder.append(lad);
+  const speed = el("select", {"aria-label": "Speed"}, [[0.25, "0.25x"], [0.5, "0.5x"], [1, "1x"], [2, "2x"]].map(([v, t]) => el("option", {value: v, selected: v === 0.5 ? "" : null}, t)));
+  const play = el("button", {class: "b", on: {click: () => { if (pos >= A.duration_s) reset(); running = !running; play.textContent = running ? "Pause" : "Play"; }}}, "Play");
+  const scrub = el("input", {type: "range", min: 0, max: Math.round(A.duration_s * 1000), value: 0, "aria-label": "Replay position", on: {input: () => { seek(scrub.value / 1000); }}});
+  const clock = el("span", {class: "mut"}, "0.0 s");
+  root.append(el("p", {}, "A real log from the CI job: OCUDU gNB, Open5GS and srsUE over ZMQ, recorded " + A.recorded_on + ". Quiet stretches are shortened. This replays what happened; nothing here is live."),
+    el("div", {class: "row"}, play, el("button", {class: "b", on: {click: () => { reset(); }}}, "Restart"), "Speed", speed, scrub, clock),
+    el("div", {class: "grid3"}, el("div", {class: "card"}, el("h3", {style: "margin-top:0"}, "Attach stages"), ul, el("p", {class: "mut", id: "stagenote", style: "font-size:13px"}, "")),
+      el("div", {class: "card"}, el("h3", {style: "margin-top:0"}, "Message ladder"), ladder),
+      el("div", {class: "card"}, el("h3", {style: "margin-top:0"}, "gNB and core log"), log)));
+  let pos = 0, idx = 0, running = false, last = 0, rows = 0, laneY = 30;
+  function reset() { pos = 0; idx = 0; rows = 0; log.textContent = ""; lad.textContent = ""; for (const li of Object.values(stageLi)) li.className = ""; scrub.value = 0; clock.textContent = "0.0 s"; laneY = 30; running = true; play.textContent = "Pause"; }
+  function addEvent(e) {
+    const line = el("div", {class: e.src + " " + e.lvl}, (e.src === "core" ? "[core " + e.comp + "] " : "[" + e.comp + "] ") + e.msg);
+    if (e.skipped_s) log.append(el("div", {class: "skip"}, "... " + e.skipped_s + " s of quiet skipped ..."));
+    log.append(line); log.scrollTop = log.scrollHeight;
+    for (const s of e.stages) { for (const li of Object.values(stageLi)) li.classList.remove("now"); stageLi[s].className = "on now"; }
+    if (e.arrow && rows < 38) {
+      const a = e.arrow, y = laneY; laneY += 14; rows++;
+      const x1 = X[a.from], x2 = X[a.to], col = css("--info");
+      lad.append(sv("line", {x1, x2, y1: y, y2: y, stroke: col, "stroke-width": 1.5}), sv("path", {d: `M${x2} ${y} l${x2 > x1 ? -6 : 6} -3 v6z`, fill: col}));
+      lad.append(sv("text", {x: (x1 + x2) / 2, y: y - 2, "text-anchor": "middle", class: "lbl", "font-size": 9.5}, a.label.length > 26 ? a.label.slice(0, 25) + "…" : a.label));
+    }
+  }
+  function seek(t) { reset(); running = false; play.textContent = "Play"; advance(t); }
+  function advance(t) { pos = t; while (idx < ev.length && ev[idx].t <= t) addEvent(ev[idx++]); scrub.value = Math.round(t * 1000); clock.textContent = t.toFixed(1) + " s of " + A.duration_s.toFixed(1) + " s"; if (idx >= ev.length) { $("stagenote").textContent = A.complete ? "All stages reached: the phone is registered and has a data session." : ""; } }
+  function tick(ts) {
+    if (running) { const dt = Math.min((ts - last) / 1000, 0.1); advance(Math.min(pos + dt * Number(speed.value), A.duration_s)); if (pos >= A.duration_s) { running = false; play.textContent = "Replay"; } }
+    last = ts; requestAnimationFrame(tick);
+  }
+  let started = false;
+  onShow.attach = vis => { if (vis && !started) { started = true; reset(); } };
+  requestAnimationFrame(ts => { last = ts; requestAnimationFrame(tick); });
+})();
+
+// ---------- Soak ----------
+(function () {
+  const root = $("soak"), S = D.soak, sm = S.summary, T = S.duration_s;
+  let active = 0; const steps = [[0, 0]];
+  for (const e of S.events) { if (e.ok) { active += e.kind === "attach" ? 1 : -1; steps.push([e.t, active]); } }
+  const maxA = Math.max(...steps.map(s => s[1]), 1), maxM = Math.max(...S.throughput.map(s => s.mbps), 1);
+  const W = 760, H = 230, L = 40, R = 40, Tp = 10, B = 28, px = t => L + (W - L - R) * t / T, pyA = a => H - B - (H - B - Tp) * a / maxA, pyM = m => H - B - (H - B - Tp) * m / maxM;
+  const svg = sv("svg", {viewBox: `0 0 ${W} ${H}`, width: "100%", role: "img", "aria-label": "Active UEs, throughput and failures over the soak run"});
+  svg.append(sv("line", {x1: L, x2: W - R, y1: H - B, y2: H - B, stroke: css("--line")}));
+  for (let a = 0; a <= maxA; a++) svg.append(sv("text", {x: L - 6, y: pyA(a) + 4, "text-anchor": "end"}, a));
+  for (let m = 0; m <= maxM; m += 25) svg.append(sv("text", {x: W - R + 6, y: pyM(m) + 4}, m));
+  svg.append(sv("text", {x: L, y: Tp - 1}, "UEs attached"), sv("text", {x: W - R, y: Tp - 1, "text-anchor": "end"}, "Mbit/s (dashed)"));
+  for (let t = 0; t <= T; t += 100) svg.append(sv("text", {x: px(t), y: H - 10, "text-anchor": "middle"}, t + " s"));
+  const live = sv("g", {}); svg.append(live);
+  const speed = el("select", {"aria-label": "Speed"}, [[10, "10x"], [20, "20x"], [60, "60x"]].map(([v, t]) => el("option", {value: v, selected: v === 20 ? "" : null}, t)));
+  let pos = 0, running = false, last = 0;
+  const play = el("button", {class: "b", on: {click: () => { if (pos >= T) pos = 0; running = !running; play.textContent = running ? "Pause" : "Play"; }}}, "Play");
+  const clk = el("span", {class: "mut"}, "");
+  function draw() {
+    live.textContent = "";
+    let d = `M${px(0)} ${pyA(0)}`, cur = 0;
+    for (const [t, a] of steps) { if (t > pos) break; d += ` H${px(t)} V${pyA(a)}`; cur = a; }
+    live.append(sv("path", {d: d + ` H${px(pos)}`, fill: "none", stroke: css("--info"), "stroke-width": 2}));
+    const tp = S.throughput.filter(s => s.t <= pos);
+    if (tp.length) live.append(sv("path", {d: tp.map((s, i) => (i ? "L" : "M") + px(s.t) + " " + pyM(s.mbps)).join(""), fill: "none", stroke: css("--ok"), "stroke-width": 1.5, "stroke-dasharray": "4 3"}));
+    for (const f of S.failures) if (f.t_s <= pos) live.append(sv("path", {d: `M${px(f.t_s)} ${H - B} l-4 7 h8z`, fill: css("--bad")}, null));
+    clk.textContent = `t = ${Math.round(pos)} s, ${cur} UE(s) attached, ${S.failures.filter(f => f.t_s <= pos).length} failure kinds so far`;
+  }
+  function tick(ts) { if (running) { pos = Math.min(pos + Math.min((ts - last) / 1000, 0.1) * Number(speed.value), T); draw(); if (pos >= T) { running = false; play.textContent = "Replay"; } } last = ts; requestAnimationFrame(tick); }
+  requestAnimationFrame(ts => { last = ts; requestAnimationFrame(tick); });
+  onShow.soak = vis => { if (vis && pos === 0) { running = true; play.textContent = "Pause"; } };
+  root.append(el("div", {class: "banner"}, el("b", {}, "This is a simulated RAN. "), "The soak harness ran against its simulated mock RAN, so these numbers test the harness and the dashboard, not the gNB. The same harness has not run against a real gNB and srsUE pair yet."),
+    el("div", {class: "tiles"}, tile(sm.attach_ok + " / " + sm.attach_attempts, "attaches OK (" + Math.round(sm.attach_success_rate * 100) + "%)"), tile(sm.detach_ok + " / " + sm.detach_attempts, "detaches OK"),
+      tile(sm.mbps_median + " Mbit/s", "median throughput (min " + sm.mbps_min + ")"), tile(String(S.ues), "UEs, " + sm.duration_s + " s run, seed " + sm.seed)),
+    el("div", {class: "row"}, play, "Speed", speed, clk), el("div", {class: "card"}, svg, el("p", {class: "mut", style: "margin:0;font-size:12.5px"}, "Triangles mark when a failure kind was first seen.")),
+    el("h2", {}, "Failure register"), el("p", {class: "mut"}, "This is the 'where the RAN fails' list. On a real run it fills with real signatures so the same failure can be spotted across runs."),
+    el("table", {}, el("thead", {}, el("tr", {}, ["First seen", "Kind", "Where", "Detail", "Times"].map(h => el("th", {}, h)))),
+      el("tbody", {}, S.failures.map(f => el("tr", {}, el("td", {}, f.t_s + " s"), el("td", {}, f.kind), el("td", {}, f.component), el("td", {class: "mut"}, f.detail), el("td", {class: "n"}, f.count))))));
+  draw();
+  function tile(b, s) { return el("div", {class: "tile"}, el("b", {}, b), el("span", {}, s)); }
+})();
+
+// ---------- Spec gaps ----------
+(function () {
+  const root = $("spec"), P = D.spec, ST = ["implemented", "test_only", "packed_unused", "missing"];
+  const COL = {implemented: "--ok", test_only: "--info", packed_unused: "--warn", missing: "--bad"};
+  const NAMES = {implemented: "implemented", test_only: "only tests use it", packed_unused: "in the codec, unused", missing: "missing"};
+  root.append(el("p", {}, "Scanned ", el("code", {}, P.source.branch + " @ " + P.source.commit.slice(0, 10)), " (" + P.source.date.slice(0, 10) + "), " + P.files_scanned.src + " production files. ",
+    el("b", {}, "This is a name-based heuristic over source text. "), "It shows where to look. It does not prove a feature works, and only bench testing does that. Cross-check against a hand-made feature list: " + P.cross_check.agree + " of " + P.cross_check.total + " agree."));
+  root.append(el("div", {class: "hbar"}, ST.map(s => el("span", {}, el("i", {class: "dot", style: "background:" + css(COL[s])}), NAMES[s]))));
+  const rows = P.rows.slice().sort((a, b) => (a.kind === "message" ? 0 : 1) - (b.kind === "message" ? 0 : 1) || a.protocol.localeCompare(b.protocol));
+  root.append(el("table", {}, el("thead", {}, el("tr", {}, [["Protocol / kind"], ["Items", 1], ["Implemented", 1], ["Breakdown"]].map(([h, n]) => el("th", {class: n ? "n" : ""}, h)))),
+    el("tbody", {}, rows.map(r => el("tr", {}, el("td", {}, r.protocol.toUpperCase() + " " + r.kind), el("td", {class: "n"}, r.scoped), el("td", {class: "n"}, r.pct == null ? "-" : r.pct + "%"),
+      el("td", {style: "width:45%"}, el("div", {class: "bar", title: ST.map(s => NAMES[s] + " " + (r.counts[s] || 0)).join(", ")}, ST.map(s => el("i", {style: `width:${100 * (r.counts[s] || 0) / (r.scoped || 1)}%;background:${css(COL[s])}`})))))))));
+  root.append(el("h2", {}, "Gaps to work through"), el("p", {class: "mut"}, "Messages, system information blocks and MAC control elements that are not marked implemented. IE-level gaps (thousands) are in the full JSON report."));
+  const q = el("input", {type: "search", placeholder: "Filter by name or protocol"}), sel = el("select", {}, [["", "All statuses"], ["missing", "Missing"], ["packed_unused", "In codec, unused"], ["test_only", "Only tests use it"]].map(([v, t]) => el("option", {value: v}, t)));
+  const body = el("tbody"), count = el("span", {class: "mut"});
+  function render() {
+    const f = q.value.toLowerCase(), s = sel.value, g = P.gaps.filter(x => (!s || x.status === s) && (!f || (x.name + " " + x.protocol + " " + x.group).toLowerCase().includes(f)));
+    body.textContent = ""; count.textContent = g.length + " shown";
+    for (const x of g.slice(0, 300)) body.append(el("tr", {}, el("td", {}, x.protocol.toUpperCase() + " " + x.kind), el("td", {}, x.name), el("td", {class: "mut"}, x.group), el("td", {}, el("span", {class: "pill " + x.status}, NAMES[x.status])), el("td", {class: "mut"}, x.note || "")));
+    if (g.length > 300) body.append(el("tr", {}, el("td", {colspan: 5, class: "mut"}, "Showing the first 300. Narrow the filter.")));
+  }
+  q.addEventListener("input", render); sel.addEventListener("change", render);
+  root.append(el("div", {class: "row"}, q, sel, count), el("table", {}, el("thead", {}, el("tr", {}, ["Area", "Name", "Group", "Status", "Note"].map(h => el("th", {}, h)))), body));
+  render();
+})();
+
+// ---------- Work landed ----------
+(function () {
+  const root = $("work"), P = D.progress.prs, AREAS = {spec: "Spec features in the OCUDU fork", tooling: "Homelab tooling", testing: "Testing and CI"};
+  const base = {ORAN: "https://github.com/JSalenger/ORAN/pull/", ocudu: "https://github.com/JSalenger/ocudu/pull/"};
+  root.append(el("p", {}, P.length + " pull requests merged. ORAN holds tools and docs. The ocudu repo is the fork of the OCUDU gNB with the protocol changes."));
+  for (const [k, title] of Object.entries(AREAS)) {
+    const list = P.filter(p => p.area === k);
+    root.append(el("h2", {}, title + " (" + list.length + ")"), el("table", {}, el("tbody", {}, list.map(p => el("tr", {}, el("td", {style: "width:110px"}, el("a", {href: base[p.repo] + p.n, rel: "noopener"}, p.repo + " #" + p.n)), el("td", {}, p.title))))));
+  }
+})();
+
+// ---------- How to ----------
+(function () {
+  const root = $("howto");
+  root.append(el("p", {}, "How to come back to this in a few months and carry on."));
+  for (const h of D.progress.howto) root.append(el("div", {class: "card"}, el("b", {}, h.title), el("span", {class: "cmd"}, h.cmd), el("span", {class: "mut"}, h.text)));
+  root.append(el("div", {class: "card"}, el("b", {}, "Where things live"), el("ul", {}, [
+    "tools/homelab: doctor, config renderer, attach tracer, this dashboard",
+    "tools/soak: soak harness and the ZMQ broker",
+    "tools/spec_coverage: the spec gap scanner",
+    "docs/revisit.md: deferred work and why",
+    "ci/attach: the simulated attach job whose log is replayed here"].map(t => el("li", {}, t)))));
+})();
+
+const start = location.hash.slice(1);
+show(TABS.some(t => t[0] === start) ? start : "overview");
+</script>
+</body>
+</html>
