@@ -424,12 +424,23 @@ def cmd_ladder(args, cfg, ctx) -> int:
 
 def cmd_dashboard(args, cfg, ctx) -> int:
     """Serves the diagnostics dashboard over a folder of tool JSON outputs (trace/doctor/soak/spec-coverage)."""
+    if getattr(args, "snapshot", None):
+        from . import demo
+        return demo.write_snapshot(args.snapshot)
+    if getattr(args, "demo", False):
+        from . import demo
+        return demo.serve_demo(args.host, args.port, args.demo_fixtures)
     from . import dashboard
     routes = []
     if args.live:
         from .live_panel import LivePanel
-        routes.append(LivePanel.from_files(os.path.expanduser(args.gnb_log), os.path.expanduser(args.metrics_json) if args.metrics_json else None, args.replay))
-        print(f"Live gNB view at /live: following {args.gnb_log}" + (f" and {args.metrics_json}" if args.metrics_json else " (no --metrics-json, so no RSRP/SNR/BLER/throughput)") + (" from the start" if args.replay else ""))
+        ws = None
+        if args.metrics_ws:
+            host, _, port = args.metrics_ws.rpartition(":")
+            ws = (host or "127.0.0.1", int(port or 8001))
+        routes.append(LivePanel.from_files(os.path.expanduser(args.gnb_log), os.path.expanduser(args.metrics_json) if args.metrics_json else None, args.replay, ws))
+        src = ([f"metrics at ws://{ws[0]}:{ws[1]}"] if ws else []) + ([args.metrics_json] if args.metrics_json else [])
+        print(f"Live gNB view at /live: following {args.gnb_log}" + (" and " + " and ".join(src) if src else " (no --metrics-ws, so no RSRP/SNR/BLER/throughput)") + (" from the start" if args.replay else ""))
     return dashboard.serve(os.path.expanduser(args.data), args.host, args.port, args.plugins, routes, args.revisit, args.repo)
 
 
@@ -465,7 +476,15 @@ def cmd_gaps(args, cfg, ctx) -> int:
     return 0
 
 
-COMMANDS = {"ladder": cmd_ladder, "bench": cmd_bench, "gaps": cmd_gaps, "report": cmd_report, "schema": cmd_schema, "dashboard": cmd_dashboard, "check-config": cmd_check_config, "selftest": cmd_selftest, "trace": cmd_trace, "doctor": cmd_doctor, "render": cmd_render, "install-core": cmd_install_core,
+def cmd_live_summary(args, cfg, ctx) -> int:
+    """Replays a gNB log and saved metrics through the live monitor and prints where things ended up."""
+    from . import live
+    snap = live.replay_files(os.path.expanduser(args.gnb_log), os.path.expanduser(args.metrics_json) if args.metrics_json else None).snapshot()
+    print(live.format_summary(snap))
+    return 0
+
+
+COMMANDS = {"live-summary": cmd_live_summary, "ladder": cmd_ladder, "bench": cmd_bench, "gaps": cmd_gaps, "report": cmd_report, "schema": cmd_schema, "dashboard": cmd_dashboard, "check-config": cmd_check_config, "selftest": cmd_selftest, "trace": cmd_trace, "doctor": cmd_doctor, "render": cmd_render, "install-core": cmd_install_core,
             "apply-core": cmd_apply_core, "provision": cmd_provision, "program-sim": cmd_program_sim, "nat": cmd_nat, "persist-nat": cmd_persist_nat, "unpersist-nat": cmd_unpersist_nat, "up": cmd_up}
 
 
@@ -495,6 +514,9 @@ def main(argv=None, host=None) -> int:
     p.add_argument("--data", default=os.path.join(OUT_DIR, "runs"), help="dashboard: folder of tool JSON outputs to show")
     p.add_argument("--host", default="127.0.0.1", help="dashboard: address to listen on (default this machine only)")
     p.add_argument("--port", type=int, default=8765, help="dashboard: port")
+    p.add_argument("--demo", action="store_true", help="dashboard: replay a recorded CI attach and a simulated soak run (no hardware needed)")
+    p.add_argument("--demo-fixtures", action="store_true", help="dashboard --demo: also load INVENTED sample runs (doctor, soak, fuzz, bench) so every panel has data")
+    p.add_argument("--snapshot", metavar="FILE", help="dashboard: write the demo as one self-contained HTML file and exit")
     p.add_argument("--out", help="report: where to write the .zip (the .html goes beside it; default ~/.oran-homelab/reports/)")
     p.add_argument("--soak", help="report: soak register JSON (default: newest soak output in --data)")
     p.add_argument("--spec", help="report: spec-coverage scan JSON (default: newest scan in --data)")
@@ -512,13 +534,14 @@ def main(argv=None, host=None) -> int:
     p.add_argument("--band", help="bench: band or ARFCN used")
     p.add_argument("--plugins", action="append", default=[], metavar="DIR", help="dashboard: extra folder of panel plugins (*.py and *.panel.json), repeatable")
     p.add_argument("--live", action="store_true", help="dashboard: add the live gNB view (/live), following --gnb-log and --metrics-json")
-    p.add_argument("--metrics-json", help="dashboard --live: gNB JSON metrics file (metrics.enable_json: true), one report per line")
+    p.add_argument("--metrics-ws", nargs="?", const="127.0.0.1:8001", help="dashboard --live: subscribe to the gNB's JSON metrics over its remote-control WebSocket (default 127.0.0.1:8001; needs remote_control.enabled and metrics.enable_json in the gNB config)")
+    p.add_argument("--metrics-json", help="dashboard --live: JSON metrics saved to a file, one report per line (for recordings; the gNB itself serves them over --metrics-ws)")
     p.add_argument("--replay", action="store_true", help="dashboard --live: read the files from their start (review a finished run) instead of only new lines")
     p.add_argument("--dry-run", action="store_true", help="print the privileged commands instead of running them")
     args = p.parse_args(argv)
     if args.command == "bench" and not (args.phone and args.result):
         p.error("bench needs --phone and --result")
-    if args.command in ("dashboard", "gaps", "bench", "ladder"):  # need no homelab.toml
+    if args.command in ("dashboard", "gaps", "bench", "ladder", "live-summary"):  # need no homelab.toml
         return COMMANDS[args.command](args, None, None)
     if args.command == "schema":  # needs no homelab.toml
         return cmd_schema(args, None, None)

@@ -1,0 +1,80 @@
+name: Demo on GitHub Pages
+
+# Builds the gNB status demo (`oran-homelab dashboard --snapshot`) and publishes it to GitHub Pages.
+# The attach replay is refreshed from the newest successful run of the simulated attach job on main when its logs are
+# available; otherwise the committed recording is used. Soak and fuzz panels show recorded or "no data" until real runs
+# are uploaded as artifacts (not done yet).
+# One-time setting: repo Settings > Pages > Build and deployment > Source = "GitHub Actions".
+on:
+  push:
+    branches: [main]
+  workflow_run:
+    workflows: ["Simulated phone attach"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+  actions: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Fetch logs from the latest successful CI attach on main (best effort)
+        id: attach
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set +e
+          run=$(gh run list --workflow attach.yml --branch main --status success --limit 1 --json databaseId,createdAt --jq '.[0] | "\(.databaseId) \(.createdAt)"')
+          [ -n "$run" ] || { echo "no successful attach run on main yet; using the committed recording"; exit 0; }
+          id=${run%% *}; when=${run#* }
+          mkdir -p /tmp/attach-logs
+          if gh run download "$id" -n attach-logs -D /tmp/attach-logs && [ -s /tmp/attach-logs/gnb.log ] && [ -s /tmp/attach-logs/core.log ]; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+            echo "note=GitHub Actions run $id ($when), OCUDU gnb + Open5GS + srsUE over ZMQ (no radio)" >> "$GITHUB_OUTPUT"
+          else
+            echo "attach logs unavailable (expired or incomplete); using the committed recording"
+          fi
+          exit 0
+
+      - name: Refresh demo data from the real attach logs
+        if: steps.attach.outputs.found == 'true'
+        env:
+          NOTE: ${{ steps.attach.outputs.note }}
+        run: |
+          # Not fatal: if the real logs do not parse, the committed recording is still published.
+          python3 tools/homelab/demo_refresh.py --attach-gnb-log /tmp/attach-logs/gnb.log --attach-core-log /tmp/attach-logs/core.log \
+            --attach-note "$NOTE" || { echo "::warning::refresh from real logs failed; falling back"; git checkout -- tools/homelab/oran_homelab/demo_data; }
+
+      - name: Build the snapshot
+        run: |
+          pip install numpy pyzmq   # the soak refresh imports them when present
+          mkdir -p site
+          PYTHONPATH=tools/homelab python3 -m oran_homelab dashboard --snapshot site/index.html
+          touch site/.nojekyll
+
+      - uses: actions/configure-pages@v5
+        id: pages
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4

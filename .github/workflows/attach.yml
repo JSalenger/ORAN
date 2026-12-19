@@ -132,6 +132,23 @@ jobs:
             --json $out/ladder.json --svg-dir $out/ladder | tee $out/ladder.txt || true
           { echo '### Attach ladder'; echo '```'; head -c 20000 $out/ladder.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Replay the capture through the live monitor
+        if: always()
+        shell: bash
+        working-directory: tools/homelab
+        run: |
+          ls -la ../../ci/attach/out/gnb_metrics.jsonl ../../ci/attach/out/capture_metrics.stdout.log || true
+          python3 -m oran_homelab live-summary --gnb-log ../../ci/attach/out/gnb.log --metrics-json ../../ci/attach/out/gnb_metrics.jsonl | tee ../../ci/attach/out/live_summary.txt || true
+          { echo '### Live monitor replay'; echo '```'; cat ../../ci/attach/out/live_summary.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Print the metrics capture (so it can be read from the job log)
+        if: always()
+        shell: bash
+        run: |
+          echo "::group::gnb_metrics.jsonl"
+          sed 's/^/METRICS| /' ci/attach/out/gnb_metrics.jsonl || true
+          echo "::endgroup::"
+
       - name: Soak with several phones through the ZMQ broker
         id: soak
         if: always()
