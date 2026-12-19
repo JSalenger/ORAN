@@ -335,6 +335,33 @@ class WebSocketFeed(unittest.TestCase):
         self.assertTrue(mon.snapshot()["gnb"]["feed"].startswith("not connected"))
 
 
+class RealCapture(unittest.TestCase):
+    """gnb_metrics_ci_attach.jsonl was recorded from the real gNB over its WebSocket in the CI attach job (ZMQ radio, one srsUE)."""
+
+    def test_real_gnb_reports_parse_and_ping_traffic_shows(self):
+        mon = Monitor()
+        raw = lines("gnb_metrics_ci_attach.jsonl")
+        accepted = [mon.feed_metrics_line(ln) for ln in raw]
+        self.assertFalse(accepted[0])  # the metrics_subscribe acknowledgement is not a report
+        s = mon.snapshot()
+        self.assertIs(s["gnb"]["f1_up"], True)
+        self.assertEqual(s["gnb"]["metrics_reports"], 12)
+        u = s["ues"][0]
+        self.assertEqual((u["ue"], u["rnti"], u["state"]), (0, 0x4601, "connected"))
+        self.assertGreater(u["metrics"]["ul_brate"], 0)
+        self.assertEqual(u["metrics"]["cqi"], 15)
+        self.assertEqual(snap_active(mon), set())  # a healthy virtual-radio attach raises no alerts from metrics
+
+    def test_idle_period_has_no_rsrp_and_no_false_alert(self):
+        mon = Monitor()
+        idle = next(json.loads(ln) for ln in lines("gnb_metrics_ci_attach.jsonl") if '"pusch_rsrp_db":-99.9' in ln.replace(" ", ""))
+        mon.feed_metrics(idle)
+        m = mon.snapshot()["ues"][0]["metrics"]
+        self.assertIsNone(m["rsrp"])
+        self.assertIsNone(m["snr"])
+        self.assertEqual(snap_active(mon), set())
+
+
 class Summary(unittest.TestCase):
     def test_live_summary_command(self):
         import contextlib

@@ -41,11 +41,11 @@ while the log is still moving. Thresholds are the `THRESHOLDS` dict in `oran_hom
 - `pusch_rsrp_db` is the mean of the PUSCH `ul_rsrp_dBFS` over the period (dB relative to full scale, never above 0), so the
   -70 dB warning level is a starting guess for a lab setup, not a standard value. Tune it in `THRESHOLDS`.
 
-## Not verified
+## Verified in CI, not on hardware
 
-No real gNB capture exists yet: the metrics fixture is synthetic (shape from the generators above), and the WebSocket client
-is tested against a fake server written from `remote_server.cpp`, not against the real uWebSockets server. First run on a
-bench or in the CI attach job should confirm both.
+The WebSocket client and the parser ran against the real gNB in the CI attach job (ZMQ radio, one srsUE): the recording is
+`tests/fixtures/gnb_metrics_ci_attach.jsonl`. Not covered: a real radio (B210) with real RSRP/SNR/BLER values, several UEs,
+and heavy traffic. `gnb_metrics_degrading.jsonl` stays as a synthetic fixture so the alert thresholds have something to fire on.
 
 ## Recording and summary
 
