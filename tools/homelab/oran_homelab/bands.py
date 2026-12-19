@@ -35,6 +35,17 @@ SUPPORTED_BW_MHZ = (5, 10, 15, 20)
 SRATE_MHZ = {5: 7.68, 10: 15.36, 15: 23.04, 20: 23.04}
 
 
+# Transmission bandwidth in PRBs, TS 38.101-1 table 5.3.2-1, FR1.
+NRB = {
+    15: {5: 25, 10: 52, 15: 79, 20: 106},
+    30: {5: 11, 10: 24, 15: 38, 20: 51},
+}
+
+
+def nof_prb(bandwidth_mhz: int, scs_khz: int) -> int:
+    return NRB[scs_khz][bandwidth_mhz]
+
+
 def arfcn_to_mhz(arfcn: int) -> float:
     """NR-ARFCN to frequency in MHz (TS 38.104 table 5.4.2.1-1), up to 24.25 GHz."""
     if arfcn < 0:

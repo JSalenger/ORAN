@@ -9,3 +9,4 @@ compile_commands.json
 __pycache__/
 *.pyc
 tools/homelab/homelab.toml
+ci/attach/out/

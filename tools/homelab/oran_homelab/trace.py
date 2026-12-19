@@ -31,12 +31,15 @@ STAGES = [
      "Registration did not complete in the core; read the AMF log for the reject cause."),
     ("ue_capability", "UE capability information", r"ueCapabilityInformation",
      "Phone did not return capabilities; some phones are rejected for unsupported combinations."),
+    ("ics_response", "InitialContextSetupResponse to AMF", r"InitialContextSetupResponse",
+     "Context setup failed on the gNB side; look for errors after the security procedures."),
+    ("pdu_session_setup_request", "AMF requested a PDU session (PDUSessionResourceSetupRequest)", r"PDUSessionResourceSetupRequest",
+     "Registration finished but the phone never asked for a data session. Check the APN/DNN in the SIM or UE profile vs. the "
+     "Open5GS subscriber, and that the phone sent Registration Complete and a PDU Session Establishment Request."),
     ("rrc_reconfig_complete", "RRCReconfigurationComplete", r"rrcReconfigurationComplete",
      "Phone rejected the radio configuration (PUCCH/CSI/SRS). Compare with another phone or band."),
-    ("ics_response", "InitialContextSetupResponse to AMF", r"InitialContextSetupResponse",
-     "Context setup failed on the gNB side; look for errors after the reconfiguration."),
     ("pdu_session", "PDU session set up", r"PDUSessionResourceSetupResponse",
-     "No data session: check the APN/DNN in the SIM profile vs. Open5GS subscriber, and the UPF/SMF logs."),
+     "No data session: check the UPF/SMF logs and the GTP-U path (N3)."),
 ]
 
 # Known failure signatures: (regex, id, hint). Matched against gNB and core log lines.
@@ -56,7 +59,12 @@ SIGNATURES = [
      "there (`ss -lnx`/`ss -ln | grep 38412`) and that cu_cp.amf.addrs matches."),
     (r"Failed to bind socket \((\S+)\)\. Address already in use", "radio_port_in_use",
      "The ZMQ radio port is taken, usually by an earlier gNB or UE that is still running: `pkill gnb`, then retry."),
-    (r"(?i)connection refused|SCTP.*(fail|abort)", "sctp_failed", "SCTP to the AMF failed: is Open5GS AMF running and listening?"),
+    (r"Unable to unpack complete NAS pdu|Decoding Failed \(5GS", "ue_nas_decode_failed",
+     "The UE could not decode a NAS message from the core (seen with srsUE and a multi-TAC AMF config: keep one TAC)."),
+    (r"UE did not request a PDU session", "no_pdu_session_request",
+     "gNB released the UE because it never asked for a data session: APN/DNN mismatch or the phone did not finish registration."),
+    (r"(?i)^(?!.*gNB-N2\[).*connection refused|SCTP.*(fail|abort)", "sctp_failed",
+     "SCTP to the AMF failed: is Open5GS AMF running and listening, and does the kernel support SCTP (modprobe sctp)?"),
 ]
 
 # Lines that suggest a spec feature the stack does not provide. Feeds the "missing features" register.

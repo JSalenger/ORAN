@@ -1,0 +1,75 @@
+2026-12-19T06:08:06.429366 [GNB     ] [W] Could not check scaling governor. filename=/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor error=No such file or directory
+2026-12-19T06:08:06.429413 [GNB     ] [W] DRM KMS polling is enabled, which may hinder performance. You can disable it using the "ocudu_performance" script
+2026-12-19T06:08:10.394314 [CONFIG  ] [I] The upper-bound on the number of UEs supported by cell {pci=1, du_cell_index=0} is 160 (the actual number might be lower than that). This is determined by the lowest of the following limits: SR (160
+2026-12-19T06:08:12.089301 [IO-EPOLL] [E] fd=0: Failed to register file descriptor. Cause: epoll_ctl failed with "Operation not permitted"
+2026-12-19T06:08:12.089335 [APP     ] [E] Couldn't register stdin handler
+2026-12-19T06:08:12.090664 [NGAP    ] [I] "NG Setup Procedure" started...
+2026-12-19T06:08:12.090669 [NGAP    ] [I] Tx PDU: NGSetupRequest
+2026-12-19T06:08:12.097105 [NGAP    ] [I] Rx PDU: NGSetupResponse
+2026-12-19T06:08:12.097142 [NGAP    ] [I] "NG Setup Procedure" finished successfully
+2026-12-19T06:08:19.423505 [DU-F1   ] [I] Tx PDU du=0 tid=1 ue=0 du_ue=0: InitialULRRCMessageTransfer
+2026-12-19T06:08:19.423522 [CU-CP-F1] [I] Rx PDU du=0 tid=1 du_ue=0: InitialULRRCMessageTransfer
+2026-12-19T06:08:19.423703 [RRC     ] [I] ue=0 c-rnti=0x4601: CCCH UL rrcSetupRequest
+2026-12-19T06:08:19.423716 [RRC     ] [I] ue=0 c-rnti=0x4601: "RRC Setup Procedure" started...
+2026-12-19T06:08:19.423958 [RRC     ] [I] ue=0 c-rnti=0x4601: CCCH DL rrcSetup
+2026-12-19T06:08:19.423968 [CU-CP-F1] [I] Tx PDU du=0 ue=0 cu_ue=0 du_ue=0: DLRRCMessageTransfer
+2026-12-19T06:08:19.423976 [DU-F1   ] [I] Rx PDU du=0 ue=0 cu_ue=0 du_ue=0: DLRRCMessageTransfer
+2026-12-19T06:08:19.480771 [DU-F1   ] [I] Tx PDU du=0 ue=0 cu_ue=0 du_ue=0: ULRRCMessageTransfer
+2026-12-19T06:08:19.480787 [CU-CP-F1] [I] Rx PDU du=0 ue=0 cu_ue=0 du_ue=0: ULRRCMessageTransfer
+2026-12-19T06:08:19.480824 [RRC     ] [I] ue=0 c-rnti=0x4601: DCCH UL rrcSetupComplete
+2026-12-19T06:08:19.480922 [NGAP    ] [I] Tx PDU ue=0 ran_ue=0: InitialUEMessage
+2026-12-19T06:08:19.481038 [RRC     ] [I] ue=0 c-rnti=0x4601: "RRC Setup Procedure" finished successfully
+2026-12-19T06:08:19.498722 [NGAP    ] [I] Rx PDU ue=0 ran_ue=0 amf_ue=1: DownlinkNASTransport
+2026-12-19T06:08:19.498741 [NGAP    ] [I] ue=0 ran_ue=0 amf_ue=1: "DL NAS Message Transfer Procedure" started...
+2026-12-19T06:08:19.498756 [RRC     ] [I] ue=0 c-rnti=0x4601: DCCH DL dlInformationTransfer
+2026-12-19T06:08:19.498786 [CU-CP-F1] [I] Tx PDU du=0 ue=0 cu_ue=0 du_ue=0: DLRRCMessageTransfer
+2026-12-19T06:08:19.498793 [NGAP    ] [I] ue=0 ran_ue=0 amf_ue=1: "DL NAS Message Transfer Procedure" finished successfully
+2026-12-19T06:08:19.498798 [DU-F1   ] [I] Rx PDU du=0 ue=0 cu_ue=0 du_ue=0: DLRRCMessageTransfer
+2026-12-19T06:08:19.522673 [DU-F1   ] [I] Tx PDU du=0 ue=0 cu_ue=0 du_ue=0: ULRRCMessageTransfer
+2026-12-19T06:08:19.522684 [CU-CP-F1] [I] Rx PDU du=0 ue=0 cu_ue=0 du_ue=0: ULRRCMessageTransfer
+2026-12-19T06:08:19.522742 [RRC     ] [I] ue=0 c-rnti=0x4601: DCCH UL ulInformationTransfer
+2026-12-19T06:08:19.522764 [NGAP    ] [I] Tx PDU ue=0 ran_ue=0 amf_ue=1: UplinkNASTransport
+2026-12-19T06:08:19.535660 [NGAP    ] [I] Rx PDU ue=0 ran_ue=0 amf_ue=1: DownlinkNASTransport
+2026-12-19T06:08:19.535667 [NGAP    ] [I] ue=0 ran_ue=0 amf_ue=1: "DL NAS Message Transfer Procedure" started...
+2026-12-19T06:08:19.535683 [RRC     ] [I] ue=0 c-rnti=0x4601: DCCH DL dlInformationTransfer
+2026-12-19T06:08:19.535714 [CU-CP-F1] [I] Tx PDU du=0 ue=0 cu_ue=0 du_ue=0: DLRRCMessageTransfer
+2026-12-19T06:08:19.535721 [NGAP    ] [I] ue=0 ran_ue=0 amf_ue=1: "DL NAS Message Transfer Procedure" finished successfully
+2026-12-19T06:08:19.535726 [DU-F1   ] [I] Rx PDU du=0 ue=0 cu_ue=0 du_ue=0: DLRRCMessageTransfer
+2026-12-19T06:08:19.564140 [DU-F1   ] [I] Tx PDU du=0 ue=0 cu_ue=0 du_ue=0: ULRRCMessageTransfer
+2026-12-19T06:08:19.564150 [CU-CP-F1] [I] Rx PDU du=0 ue=0 cu_ue=0 du_ue=0: ULRRCMessageTransfer
+2026-12-19T06:08:19.564180 [RRC     ] [I] ue=0 c-rnti=0x4601: DCCH UL ulInformationTransfer
+2026-12-19T06:08:19.564201 [NGAP    ] [I] Tx PDU ue=0 ran_ue=0 amf_ue=1: UplinkNASTransport
+2026-12-19T06:08:19.608889 [NGAP    ] [I] Rx PDU ue=0 ran_ue=0 amf_ue=1: InitialContextSetupRequest
+2026-12-19T06:08:19.608904 [NGAP    ] [I] ue=0 ran_ue=0 amf_ue=1: "Initial Context Setup Procedure" started...
+2026-12-19T06:08:19.608947 [SEC     ] [I] RRC Integrity Key: 
+2026-12-19T06:08:19.608947 [SEC     ] [I] RRC Encryption Key: 
+2026-12-19T06:08:19.608984 [PDCP    ] [I] ue=0 SRB1 UL: Security configured: NIA2 (smc_transition) NEA0 (off) domain=RRC
+2026-12-19T06:08:19.608990 [PDCP    ] [I] ue=0 SRB1 DL: Security configured: NIA2 (on) NEA0 (off) domain=RRC
+2026-12-19T06:08:19.609020 [RRC     ] [I] ue=0 c-rnti=0x4601: DCCH DL securityModeCommand
+2026-12-19T06:08:19.634949 [DU-F1   ] [I] Tx PDU du=0 ue=0 cu_ue=0 du_ue=0: ULRRCMessageTransfer
+2026-12-19T06:08:19.634965 [CU-CP-F1] [I] Rx PDU du=0 ue=0 cu_ue=0 du_ue=0: ULRRCMessageTransfer
+2026-12-19T06:08:19.635003 [RRC     ] [I] ue=0 c-rnti=0x4601: DCCH UL securityModeComplete
+2026-12-19T06:08:19.635025 [PDCP    ] [I] ue=0 SRB1 UL: Security configured: NIA2 (on) NEA0 (on) domain=RRC
+2026-12-19T06:08:19.635031 [PDCP    ] [I] ue=0 SRB1 DL: Security configured: NIA2 (on) NEA0 (on) domain=RRC
+2026-12-19T06:08:19.635039 [RRC     ] [I] ue=0 c-rnti=0x4601: "RRC UE Capability Transfer Procedure" started...
+2026-12-19T06:08:19.635061 [RRC     ] [I] ue=0 c-rnti=0x4601: DCCH DL ueCapabilityEnquiry
+2026-12-19T06:08:19.635079 [CU-CP-F1] [I] Tx PDU du=0 ue=0 cu_ue=0 du_ue=0: DLRRCMessageTransfer
+2026-12-19T06:08:19.635087 [DU-F1   ] [I] Rx PDU du=0 ue=0 cu_ue=0 du_ue=0: DLRRCMessageTransfer
+2026-12-19T06:08:19.677132 [DU-F1   ] [I] Tx PDU du=0 ue=0 cu_ue=0 du_ue=0: ULRRCMessageTransfer
+2026-12-19T06:08:19.677153 [CU-CP-F1] [I] Rx PDU du=0 ue=0 cu_ue=0 du_ue=0: ULRRCMessageTransfer
+2026-12-19T06:08:19.677194 [RRC     ] [I] ue=0 c-rnti=0x4601: DCCH UL ueCapabilityInformation
+2026-12-19T06:08:19.677230 [RRC     ] [I] ue=0 c-rnti=0x4601: "RRC UE Capability Transfer Procedure" finished successfully
+2026-12-19T06:08:19.677246 [RRC     ] [I] ue=0 c-rnti=0x4601: DCCH DL dlInformationTransfer
+2026-12-19T06:08:19.677264 [CU-CP-F1] [I] Tx PDU du=0 ue=0 cu_ue=0 du_ue=0: DLRRCMessageTransfer
+2026-12-19T06:08:19.677297 [NGAP    ] [I] Tx PDU ue=0 ran_ue=0 amf_ue=1: InitialContextSetupResponse
+2026-12-19T06:08:19.677311 [DU-F1   ] [I] Rx PDU du=0 ue=0 cu_ue=0 du_ue=0: DLRRCMessageTransfer
+2026-12-19T06:08:19.677410 [NGAP    ] [I] ue=0 ran_ue=0 amf_ue=1: "Initial Context Setup Procedure" finished successfully
+2026-12-19T06:08:19.677413 [NGAP    ] [I] Tx PDU ue=0 ran_ue=0: UERadioCapabilityInfoIndication
+2026-12-19T06:08:22.617117 [NGAP    ] [I] ue=0 ran_ue=0 amf_ue=1: UE did not request a PDU session after 3000ms. Requesting UE release
+2026-12-19T06:08:22.617140 [NGAP    ] [I] Tx PDU: UEContextReleaseRequest
+2026-12-19T06:08:22.618161 [NGAP    ] [I] Rx PDU ue=0 ran_ue=0 amf_ue=1: UEContextReleaseCommand
+2026-12-19T06:08:22.618169 [NGAP    ] [I] ue=0 ran_ue=0 amf_ue=1: "UE Context Release Procedure" with cause=radio_network-unspecified started...
+2026-12-19T06:08:22.618210 [RRC     ] [I] ue=0 c-rnti=0x4601: DCCH DL rrcRelease
+2026-12-19T06:08:22.741714 [DU-F1   ] [I] ue=0 du_ue=0 cu_ue=0 proc="UE Context Release": RRC container not ACKed within a time window of 120msec. Proceeding with the UE context release...
+2026-12-19T06:08:22.776040 [NGAP    ] [I] Tx PDU ran_ue=0 amf_ue=1: UEContextReleaseComplete
+2026-12-19T06:08:22.776165 [NGAP    ] [I] ue=0 ran_ue=0 amf_ue=1: "UE Context Release Procedure" finished successfully

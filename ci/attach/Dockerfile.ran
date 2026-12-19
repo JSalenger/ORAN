@@ -1,0 +1,38 @@
+# gNB (OCUDU) + srsUE, both with the ZMQ virtual radio, for the hardware-free attach test.
+# Build with: docker build --build-context ocudu=<path to ocudu checkout> -f Dockerfile.ran .
+ARG BASE_IMAGE=ubuntu:24.04
+
+FROM ${BASE_IMAGE} AS gnb-build
+ARG DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git ccache \
+    cmake make gcc g++ pkg-config libfftw3-dev libmbedtls-dev libsctp-dev libyaml-cpp-dev libgtest-dev \
+    libzmq3-dev && rm -rf /var/lib/apt/lists/*
+COPY --from=ocudu . /src
+ARG NUM_JOBS=""
+RUN --mount=type=cache,target=/root/.cache/ccache \
+    cmake -S /src -B /build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+          -DCMAKE_C_COMPILER_LAUNCHER=ccache -DENABLE_UHD=OFF -DENABLE_DPDK=OFF -DENABLE_EXPORT=OFF \
+          -DUSE_PHY_TESTVECTORS=OFF -DBUILD_TESTING=OFF -DMARCH=x86-64-v2 \
+    && cmake --build /build --target gnb -j"${NUM_JOBS:-$(nproc)}" \
+    && cp /build/apps/gnb/gnb /gnb && ldd /gnb | grep -i "not found" || true
+
+FROM ${BASE_IMAGE} AS ue-build
+ARG DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git build-essential cmake pkg-config \
+    libfftw3-dev libmbedtls-dev libboost-program-options-dev libconfig++-dev libsctp-dev libzmq3-dev \
+    && rm -rf /var/lib/apt/lists/*
+ARG SRSRAN_4G_REF=release_25_10
+RUN git clone --depth 1 --branch ${SRSRAN_4G_REF} https://github.com/srsran/srsRAN_4G /srs
+RUN cmake -S /srs -B /srs/build -DCMAKE_BUILD_TYPE=Release -DENABLE_SRSENB=OFF -DENABLE_SRSEPC=OFF -DENABLE_AVX512=OFF -DGCC_ARCH=x86-64-v3 \
+    -DENABLE_ZEROMQ=ON -DENABLE_UHD=OFF -DENABLE_BLADERF=OFF -DENABLE_SOAPYSDR=OFF -DBUILD_TESTING=OFF \
+    && cmake --build /srs/build --target srsue -j"$(nproc)"
+RUN cmake --install /srs/build --prefix /opt/srs >/dev/null
+
+FROM ${BASE_IMAGE} AS ran
+ARG DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends iproute2 iputils-ping libfftw3-single3 libmbedcrypto7t64 \
+    libmbedtls14t64 libmbedx509-1t64 libsctp1 libyaml-cpp0.8 libzmq5 libconfig++9v5 libboost-program-options1.83.0 \
+    python3 iperf3 && rm -rf /var/lib/apt/lists/*
+COPY --from=gnb-build /gnb /usr/local/bin/gnb
+COPY --from=ue-build /opt/srs /opt/srs
+RUN echo /opt/srs/lib > /etc/ld.so.conf.d/srs.conf && ldconfig && ln -s /opt/srs/bin/srsue /usr/local/bin/srsue

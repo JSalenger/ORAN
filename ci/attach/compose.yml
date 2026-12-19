@@ -1,0 +1,39 @@
+# Hardware-free 5G attach test: Open5GS core + OCUDU gNB + srsUE (ZMQ virtual radio).
+services:
+  mongo:
+    image: mongo:7
+    networks:
+      ran: {ipv4_address: 10.53.1.3}
+  core:
+    image: oran-ci-core
+    build:
+      context: .
+      dockerfile: Dockerfile.core
+      additional_contexts: {ocudu: "${OCUDU_DIR:-../../../ocudu}"}
+    env_file: core.env
+    privileged: true
+    depends_on: [mongo]
+    command: 5gc -c open5gs-5gc.yml
+    networks:
+      ran: {ipv4_address: 10.53.1.2}
+  ran:
+    image: oran-ci-ran
+    build:
+      context: .
+      dockerfile: Dockerfile.ran
+      target: ran
+      additional_contexts: {ocudu: "${OCUDU_DIR:-../../../ocudu}"}
+    privileged: true
+    depends_on: [core]
+    command: sleep infinity
+    volumes:
+      - ./run_attach.sh:/run_attach.sh:ro
+      - ../../tools/homelab:/homelab:ro
+      - ./homelab.toml:/homelab.toml:ro
+      - ./out:/out
+    networks:
+      ran: {ipv4_address: 10.53.1.1}
+networks:
+  ran:
+    ipam:
+      config: [{subnet: 10.53.1.0/24, gateway: 10.53.1.254}]

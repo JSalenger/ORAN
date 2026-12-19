@@ -2,7 +2,7 @@
 
 import re
 
-from .bands import BANDS, SRATE_MHZ
+from .bands import BANDS, SRATE_MHZ, nof_prb
 from .config import Config
 from .devices import DEVICES
 
@@ -133,6 +133,7 @@ OPEN5GS_FILES = ("amf.yaml", "nrf.yaml")
 def render_srsue(cfg: Config) -> str:
     """srsUE (srsRAN_4G) 5G SA config for the ZMQ virtual radio, using the first SIM."""
     sim = cfg.sims[0]
+    prb = nof_prb(cfg.bandwidth_mhz, BANDS[cfg.band].scs_khz)
     return f"""[rf]
 freq_offset = 0
 tx_gain = 50
@@ -148,8 +149,11 @@ nof_carriers = 0
 [rat.nr]
 bands = {cfg.band}
 nof_carriers = 1
-max_nof_prb = {int(cfg.bandwidth_mhz * 5)}
-nof_prb = {int(cfg.bandwidth_mhz * 5)}
+max_nof_prb = {prb}
+nof_prb = {prb}
+scs = {BANDS[cfg.band].scs_khz}
+ssb_scs = {BANDS[cfg.band].scs_khz}
+dl_nr_arfcn = {effective_arfcn(cfg)}
 
 [pcap]
 enable = none

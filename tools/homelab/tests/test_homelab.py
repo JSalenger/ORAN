@@ -200,6 +200,47 @@ class Zmq(unittest.TestCase):
         self.assertEqual(main(["selftest", "-c", EXAMPLE, "--dry-run"], host=host), 0)
 
 
+class RealLogs(unittest.TestCase):
+    """Fixtures are real OCUDU output captured from the CI attach job (see ci/attach)."""
+
+    def fixture(self, name):
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", name)) as f:
+            return f.read().splitlines()
+
+    def test_gnb_cannot_reach_amf(self):
+        from oran_homelab import trace as t
+        r = t.analyse(self.fixture("gnb_no_amf.log"))
+        self.assertEqual(r.stopped_before, "ng_setup")
+        self.assertIn("sctp_failed", r.signatures)
+
+    def test_zmq_gains_are_not_positive(self):
+        y = render_gnb(good_cfg(), zmq=True)
+        self.assertIn("tx_gain: 0\n", y)
+        self.assertNotIn("otw_format", y)
+
+    def test_attach_that_never_asks_for_a_pdu_session(self):
+        from oran_homelab import trace as t
+        lines = self.fixture("gnb_attach_no_pdu_session.log") + self.fixture("core_attach_no_pdu_session.log")
+        r = t.analyse(lines)
+        reached = {s: ok for s, _, ok in r.stages}
+        self.assertTrue(reached["ics_response"])
+        self.assertEqual(r.stopped_before, "pdu_session_setup_request")
+        self.assertIn("no_pdu_session_request", r.signatures)
+        # The AMF logs "connection refused" when the gNB is shut down; that is not a failed SCTP connection.
+        self.assertNotIn("sctp_failed", r.signatures)
+
+    def test_ue_nas_decode_failure_is_flagged(self):
+        from oran_homelab import trace as t
+        line = "2026-12-19T06:47:53.393074 [ASN1   ] [E] [    0] Decoding Failed (5GS tracking area identity list): Length (19) does not equal expected length 7"
+        self.assertIn("ue_nas_decode_failed", t.analyse([line]).signatures)
+
+    def test_full_attach_is_complete(self):
+        from oran_homelab import trace as t
+        r = t.analyse(self.fixture("gnb_attach_ok.log") + self.fixture("core_attach_ok.log"))
+        self.assertTrue(r.complete, r.stopped_before)
+        self.assertNotIn("sctp_failed", r.signatures)
+
+
 GNB_CHECK = ("gnb", "--check_config", "-c", "/tmp/fake-gnb.yml")
 SUMMARY = ('--== OCUDU gNB ==--\n\nConfiguration is valid.\nconfig_summary: {"cells":[{"pci":1,"dl_arfcn":%d,"ssb_arfcn":632352,'
            '"coreset0_index":12,"prach_config_index":159,"sibs":[]}]}\n')
