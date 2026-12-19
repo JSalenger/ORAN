@@ -336,3 +336,109 @@ class ProgramSim(unittest.TestCase):
 
     def test_bad_sim_index(self):
         self.assertEqual(self.run_cmd(FakeHost(), ["--sim-index", "5"]), 1)
+
+
+FIND_LIME = """######################################################
+##     Soapy SDR -- the SDR abstraction library     ##
+######################################################
+
+Found device 0
+  driver = lime
+  label = LimeSDR Mini [USB 3.0] 1D3A
+  serial = 1D3A12345
+"""
+FIND_BLADE = "Found device 0\n  driver = bladerf\n  label = BladeRF 2.0 [serial=abc]\n  serial = abc\n"
+
+
+def soapy_cfg(device="limesdr", **kw):
+    cfg = good_cfg()
+    cfg.device = device
+    cfg.__dict__.update(kw)
+    return cfg
+
+
+class SoapyDevices(unittest.TestCase):
+    def test_parse_find(self):
+        from oran_homelab.devices import parse_find
+        self.assertEqual(parse_find(FIND_LIME)[0]["driver"], "lime")
+        self.assertEqual(parse_find("Found device 0\n  driver = a\nFound device 1\n  driver = b\n")[1]["driver"], "b")
+        self.assertEqual(parse_find("No devices found!\n"), [])
+
+    def test_config_validation(self):
+        self.assertEqual(validate(soapy_cfg("limesdr")), [])
+        self.assertTrue(any("soapy_driver" in e for e in validate(soapy_cfg("soapy"))))
+        self.assertTrue(any("radio.device" in e for e in validate(soapy_cfg("hackrf"))))
+        self.assertTrue(any("single driver" in e for e in validate(soapy_cfg("soapy", soapy_driver="a b"))))
+
+    def test_loads_from_toml(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".toml", delete=False) as f:
+            f.write('[radio]\ndevice = "bladerf"\nsoapy_args = "serial=abc"\n')
+        cfg = load(f.name)
+        os.unlink(f.name)
+        self.assertEqual((cfg.device, cfg.soapy_args), ("bladerf", "serial=abc"))
+
+    def test_render_limesdr(self):
+        y = render_gnb(soapy_cfg("limesdr"))
+        self.assertIn("device_driver: soapy", y)
+        self.assertIn("device_args: driver=lime\n", y)
+        self.assertIn("EXPERIMENTAL", y)
+        self.assertNotIn("uhd", y)
+        self.assertNotIn("otw_format", y)
+
+    def test_render_bladerf_with_args_and_driver_override(self):
+        self.assertIn("device_args: driver=bladerf,serial=abc", render_gnb(soapy_cfg("bladerf", soapy_args="serial=abc")))
+        self.assertIn("device_args: driver=plutosdr", render_gnb(soapy_cfg("soapy", soapy_driver="plutosdr")))
+
+    def test_b210_render_unchanged(self):
+        y = render_gnb(good_cfg())
+        self.assertIn("device_driver: uhd", y)
+        self.assertIn("otw_format: sc12", y)
+
+    def test_soapy_run_skips_the_b210_checks(self):
+        h = FakeHost(cmds={("SoapySDRUtil", "--find"): Proc(0, FIND_LIME)}, tools=("SoapySDRUtil",))
+        names = [r.name for r in d.run_all(h, soapy_cfg("limesdr"))]
+        self.assertIn("SoapySDR device", names)
+        self.assertNotIn("UHD", names)
+        self.assertNotIn("B210 on USB", names)
+
+    def test_experimental_warning_always_shown(self):
+        h = FakeHost(cmds={("SoapySDRUtil", "--find"): Proc(0, FIND_LIME)}, tools=("SoapySDRUtil",))
+        r = d.check_soapy(h, soapy_cfg("limesdr"))
+        self.assertEqual(r[0].status, d.WARN)
+        self.assertIn("experimental", r[0].msg)
+        self.assertEqual(r[1].status, d.PASS)
+
+    def test_missing_tools(self):
+        r = d.check_soapy(FakeHost(), soapy_cfg("limesdr"))
+        self.assertEqual(r[1].status, d.FAIL)
+        self.assertIn("soapysdr-tools", r[1].fix)
+
+    def test_no_device_found(self):
+        h = FakeHost(cmds={("SoapySDRUtil", "--find"): Proc(0, "No devices found!\n")}, tools=("SoapySDRUtil",))
+        self.assertEqual(d.check_soapy(h, soapy_cfg("limesdr"))[1].status, d.FAIL)
+
+    def test_wrong_driver_found(self):
+        h = FakeHost(cmds={("SoapySDRUtil", "--find"): Proc(0, FIND_BLADE)}, tools=("SoapySDRUtil",))
+        r = d.check_soapy(h, soapy_cfg("limesdr"))
+        self.assertEqual(r[1].status, d.FAIL)
+        self.assertIn("bladerf", r[1].msg)
+
+    def test_two_radios_need_a_serial(self):
+        two = FIND_LIME + "\nFound device 1\n  driver = lime\n  serial = 2\n"
+        h = FakeHost(cmds={("SoapySDRUtil", "--find"): Proc(0, two)}, tools=("SoapySDRUtil",))
+        self.assertEqual(d.check_soapy(h, soapy_cfg("limesdr"))[-1].status, d.WARN)
+        self.assertEqual(len(d.check_soapy(h, soapy_cfg("limesdr", soapy_args="serial=2"))), 2)
+
+    def test_limesdr_cannot_reach_3_9_ghz(self):
+        cfg = soapy_cfg("limesdr", band=77, dl_arfcn=mhz_to_arfcn(3900))
+        self.assertTrue(any(r.status == d.FAIL and "LimeSDR range" in r.name for r in d.check_config(cfg)))
+        self.assertFalse(any("range" in r.name for r in d.check_config(soapy_cfg("limesdr"))))
+
+    def test_gain_limits_follow_the_device(self):
+        cfg = soapy_cfg("bladerf", tx_gain=70)
+        self.assertTrue(any(r.status == d.FAIL and r.name == "Gain" for r in d.check_config(cfg)))
+
+    def test_gnb_without_soapy_is_explained(self):
+        msg, fix = d.explain_gnb_error("Error: radio driver 'soapy' is not available")
+        self.assertIn("SoapySDR", msg)
+        self.assertIn("ENABLE_SOAPY", fix)

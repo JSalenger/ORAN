@@ -5,6 +5,7 @@ import tomllib
 from dataclasses import dataclass, field
 
 from .bands import BANDS, SUPPORTED_BW_MHZ
+from .devices import DEVICES
 
 HEX32 = re.compile(r"^[0-9a-fA-F]{32}$")
 
@@ -31,6 +32,9 @@ class Config:
     tx_gain: float = 70
     rx_gain: float = 40
     clock: str = "internal"  # internal | external | gpsdo
+    device: str = "b210"  # b210 | limesdr | bladerf | soapy
+    soapy_driver: str = ""  # SoapySDR driver key, defaults to the preset of the device
+    soapy_args: str = ""  # extra SoapySDR device arguments, e.g. serial=1234
     ue_subnet: str = "10.45.0.0/16"
     uplink_iface: str = ""  # empty = auto-detect
     gnb_binary: str = "gnb"
@@ -62,6 +66,9 @@ def load(path: str) -> Config:
         tx_gain=float(radio.get("tx_gain", 70)),
         rx_gain=float(radio.get("rx_gain", 40)),
         clock=radio.get("clock", "internal"),
+        device=str(radio.get("device", "b210")),
+        soapy_driver=str(radio.get("soapy_driver", "")),
+        soapy_args=str(radio.get("soapy_args", "")),
         ue_subnet=core.get("ue_subnet", "10.45.0.0/16"),
         uplink_iface=core.get("uplink_iface", ""),
         gnb_binary=raw.get("gnb_binary", "gnb"),
@@ -86,6 +93,12 @@ def validate(cfg: Config) -> list[str]:
         errs.append(f"bandwidth_mhz must be one of {SUPPORTED_BW_MHZ}.")
     if cfg.clock not in ("internal", "external", "gpsdo"):
         errs.append("radio.clock must be internal, external or gpsdo.")
+    if cfg.device not in DEVICES:
+        errs.append(f"radio.device '{cfg.device}' must be one of {', '.join(DEVICES)}.")
+    if cfg.device == "soapy" and not cfg.soapy_driver:
+        errs.append("radio.device = \"soapy\" needs radio.soapy_driver (see `SoapySDRUtil --find`).")
+    if cfg.soapy_driver and not re.fullmatch(r"\w+", cfg.soapy_driver):
+        errs.append("radio.soapy_driver must be a single driver name such as lime or bladerf.")
     if not 0 <= cfg.pci <= 1007:
         errs.append("pci must be 0..1007.")
     for s in cfg.sims:

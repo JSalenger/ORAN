@@ -80,3 +80,18 @@ Safety: a card locks for good after three wrong ADM1 attempts and a write cannot
 the command with the PIN masked. The PIN is read from `SIM_ADM1`, never from `homelab.toml`. Open5GS is only changed when
 pySim reports success. Needs pySim (https://github.com/osmocom/pysim) and a PC/SC reader with `pcscd`. The pySim options
 are written from its documented command line and have not been run against a real card.
+
+## Experimental: LimeSDR, bladeRF and other SoapySDR radios
+
+OCUDU has an experimental SoapySDR radio (`device_driver: soapy`, ocudu fork PR 12). It has only been tested
+against a mock device, never real hardware, so the B210 stays the supported path.
+
+1. Build the gNB with `-DENABLE_SOAPY=ON` (needs `libsoapysdr-dev`) and install `soapysdr-tools` plus the module
+   of your radio (`soapysdr-module-lms7` for LimeSDR, `soapysdr-module-bladerf` for bladeRF).
+2. In `homelab.toml` set `radio.device = "limesdr"` or `"bladerf"`. For any other radio use `"soapy"` with
+   `radio.soapy_driver` set to the driver that `SoapySDRUtil --find` prints. Add `radio.soapy_args = "serial=..."` if
+   two radios are plugged in.
+3. `oran-homelab doctor` then runs `SoapySDRUtil --find` instead of the UHD and USB checks, always shows the
+   experimental warning, checks that the configured driver was found, and checks the band and gains against the
+   limits of that radio (these are conservative hints, not datasheet values). `render` writes the matching
+   `ru_sdr` section.
