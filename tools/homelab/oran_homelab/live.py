@@ -14,6 +14,7 @@ import os
 import re
 import threading
 import time
+from typing import Any
 from collections import deque
 
 from .trace import GAP_PATTERN, SIGNATURES
@@ -64,11 +65,11 @@ class Monitor:
         self.th = {**THRESHOLDS, **(thresholds or {})}
         self.clock = clock
         self.lock = threading.RLock()
-        self.ues: dict[int, dict] = {}
+        self.ues: dict[int, dict[str, Any]] = {}
         self.events: deque = deque(maxlen=max_events)
-        self.alerts: dict[str, dict] = {}
+        self.alerts: dict[str, dict[str, Any]] = {}
         self.cells: dict[int, dict] = {}
-        self.gnb = {"ng_setup": None, "log_lines": 0, "metrics_reports": 0, "last_log": None, "last_metrics": None, "last_log_ts": "", "last_metrics_ts": ""}
+        self.gnb: dict[str, Any] = {"ng_setup": None, "log_lines": 0, "metrics_reports": 0, "last_log": None, "last_metrics": None, "last_log_ts": "", "last_metrics_ts": ""}
         self.seq = 0
         self.history = history
         self._cell_prev: dict[int, dict] = {}
@@ -178,7 +179,7 @@ class Monitor:
         if not found:
             return False
         with self.lock:
-            ts = doc.get("timestamp") if isinstance(doc, dict) and isinstance(doc.get("timestamp"), str) else ""
+            ts = str(doc.get("timestamp", "")) if isinstance(doc, dict) else ""
             self.gnb["metrics_reports"] += 1
             self.gnb["last_metrics"], self.gnb["last_metrics_ts"] = self.clock(), str(ts)
             self._set_alert("metrics_stale", "warn", "Metrics stopped", "", active=False)
@@ -309,7 +310,7 @@ class Tailer:
     def __init__(self, path: str, callback, from_start: bool = False, poll: float = 0.5):
         self.path, self.callback, self.poll = path, callback, poll
         self._pos: int | None = None if not from_start else 0
-        self._ino = None
+        self._ino: int | None = None
         self._buf = b""
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
