@@ -302,7 +302,7 @@ def cmd_selftest(args, cfg, ctx) -> int:
 def cmd_dashboard(args, cfg, ctx) -> int:
     """Serves the diagnostics dashboard over a folder of tool JSON outputs (trace/doctor/soak/spec-coverage)."""
     from . import dashboard
-    return dashboard.serve(os.path.expanduser(args.data), args.host, args.port, args.revisit, args.repo)
+    return dashboard.serve(os.path.expanduser(args.data), args.host, args.port, args.plugins, args.revisit, args.repo)
 
 
 def cmd_gaps(args, cfg, ctx) -> int:
@@ -361,6 +361,7 @@ def main(argv=None, host=None) -> int:
     p.add_argument("--revisit", help="gaps/dashboard: path to docs/revisit.md (default: the one in this checkout)")
     p.add_argument("--repo", default="JSalenger/ORAN", help="gaps/dashboard: GitHub repo that issue links point at")
     p.add_argument("--create", action="store_true", help="gaps issues: really open the issues (default only counts them)")
+    p.add_argument("--plugins", action="append", default=[], metavar="DIR", help="dashboard: extra folder of panel plugins (*.py and *.panel.json), repeatable")
     p.add_argument("--dry-run", action="store_true", help="print the privileged commands instead of running them")
     args = p.parse_args(argv)
     if args.command in ("dashboard", "gaps"):  # need no homelab.toml

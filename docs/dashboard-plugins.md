@@ -77,7 +77,7 @@ PANELS = [Pcap()]                                 # or: def register(registry): 
 A panel whose data is not a file (live monitoring, a socket, a subprocess) overrides `collect(ctx)` and returns its own
 `Run(id, time, doc)` objects. `ctx.root` is the runs folder.
 
-Widgets for `view`: `text`, `stat`, `kv`, `table`, `list`, `series` (fields in `WIDGETS` in `panels.py`). The page draws
+Widgets for `view`: `text`, `stat`, `kv`, `table`, `list`, `series` (fields in `WIDGETS` in `panels.py`). A table cell can also carry `"href"` to link out; only `http(s)://` and `#/...` links are followed. The page draws
 them, so a panel never writes HTML.
 
 ## HTTP API

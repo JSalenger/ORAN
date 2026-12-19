@@ -108,6 +108,8 @@ against a mock device, never real hardware, so the B210 stays the supported path
 
 ## Diagnostics dashboard
 
+The dashboard opens on an overview with one health status for the whole setup (radio, clock, core, gNB, UEs, tests, spec gaps, host). New data sources plug in as panels without editing the dashboard: see [Dashboard panels and plugins](dashboard-plugins.md).
+
 ```
 python3 -m oran_homelab doctor --json ~/.oran-homelab/runs/doctor-1.json
 python3 -m oran_homelab trace  --json ~/.oran-homelab/runs/attach-1.json
@@ -151,7 +153,7 @@ python3 -m oran_homelab dashboard --data docs/spec-coverage         # then open 
   created until you submit it. `gaps issues` counts items without an issue, and `gaps issues --create --tier homelab
   --limit 20` opens them with the `gh` CLI and records them in `gap-issues.json` in the runs folder (hand-edit that
   file to link an existing issue: `{"revisit/hardware": 42}`). `--repo` changes the target repository.
-- **Dashboard panel:** `oran_homelab/plugins/gaps.py` is the "Missing features" panel (area `spec`) for the panel
+- **Dashboard panel:** `oran_homelab/plugins/gaps.py` is the "Missing features" panel (id `missing-features`) (area `spec`) for the panel
   overview described in [dashboard-plugins.md](dashboard-plugins.md). Table cells with an `href` are links.
 
 The scanner is name-based, so a gap is "where to look", and bench testing is the proof.

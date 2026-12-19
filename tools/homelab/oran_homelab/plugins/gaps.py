@@ -9,15 +9,15 @@ import os
 from datetime import datetime, timezone
 
 from oran_homelab import gaps
-from oran_homelab.panels import INFO, UNKNOWN, WARN, Context, Panel, Run, Status
+from oran_homelab.panels import INFO, UNKNOWN, Context, Panel, Run, Status
 
 TOP_PER_TIER = 12
 LEVEL = {"blocker": "fail", "homelab": "warn", "lab": "info", "later": "info", "niche": "info"}
 
 
 class GapsPanel(Panel):
-    id, title, area = "spec-gaps", "Missing features", "spec"
-    order = 10
+    id, title, area = "missing-features", "Missing features", "spec"
+    order = 5
     description = "Everything the gNB is missing, ranked by how much it matters for a homelab or a lab customer."
 
     def accepts(self, doc) -> bool:
@@ -26,8 +26,8 @@ class GapsPanel(Panel):
     def collect(self, ctx: Context) -> list[Run]:
         # One synthetic run: the merged gap model plus the trend, built from the whole data folder.
         revisit = os.environ.get("ORAN_REVISIT") or None
-        if not ctx.runs and not os.path.isfile(revisit or gaps.DEFAULT_REVISIT):
-            return []
+        if not any(self.accepts(r.doc) for r in ctx.runs):
+            return []  # nothing scanned yet: stay "no data" instead of showing only revisit.md
         model = gaps.build(ctx.root, revisit, os.environ.get("ORAN_REPO", gaps.DEFAULT_REPO))
         t = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         scan = model["sources"]["scan"]
@@ -39,11 +39,9 @@ class GapsPanel(Panel):
         m = runs[-1].doc["model"]
         tc = {k: v["items"] for k, v in m["tier_counts"].items()}
         metrics = [{"label": t["id"], "value": tc[t["id"]], "unit": "items"} for t in m["tiers"]]
-        if not m["sources"]["scan"]:
-            return Status(WARN, "Only revisit.md and run data so far: no spec scan in the runs folder.", metrics,
-                          "Run `python -m spec_coverage scan <ocudu checkout> --json runs/ocudu.json`.")
         summary = f"{tc['blocker']} blocking, {tc['homelab']} for homelab, {tc['lab']} for labs, {tc['later'] + tc['niche']} later or niche"
-        return Status(WARN if tc["blocker"] else INFO, summary, metrics, "Open `oran-homelab gaps` or the Missing features page; blockers come first." if tc["blocker"] else "")
+        # Always info: like spec coverage, this lists work to do and must not turn the whole setup red or amber.
+        return Status(INFO, summary, metrics, "Open `oran-homelab gaps` or the Missing features page; blockers come first." if tc["blocker"] else "")
 
     def view(self, runs: list[Run]) -> list[dict]:
         if not runs:

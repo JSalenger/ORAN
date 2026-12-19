@@ -217,9 +217,10 @@ class Model(Fixture):
         self.addCleanup(os.environ.pop, "ORAN_REVISIT", None)
         reg = panels.build_registry(self.dir)
         self.assertEqual(reg.errors, [])
-        out = reg.evaluate(panels.Context(root=self.dir, runs=[]), with_view="spec-gaps")
-        e = next(p for p in out if p["id"] == "spec-gaps")
-        self.assertEqual((e["area"], e["status"]["level"]), ("spec", "warn"))
+        runs = [panels.Run(r["id"], r["time"], json.load(open(os.path.join(self.dir, r["id"])))) for r in db.Store(self.dir).scan()]
+        out = reg.evaluate(panels.Context(root=self.dir, runs=runs), with_view="missing-features")
+        e = next(p for p in out if p["id"] == "missing-features")
+        self.assertEqual((e["area"], e["status"]["level"]), ("spec", "info"))
         self.assertEqual(e["status"]["metrics"][0], {"label": "blocker", "value": 1, "unit": "items"})
         kinds = [w["type"] for w in e["widgets"]]
         self.assertIn("series", kinds)
