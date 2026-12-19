@@ -5,6 +5,7 @@ from pathlib import Path
 
 from spec_coverage import cpp
 from spec_coverage.cli import main
+from spec_coverage.diff import diff_scans, render_diff
 from spec_coverage.scan import run_scan
 from spec_coverage.seed import cross_check
 
@@ -36,6 +37,22 @@ struct uac_info_s { uint8_t set_idx = 1; };
 struct ue_timers_s { int t300; };
 """
 NGAP = """
+using ng_setup_request_s = elementary_procedure_option<ng_setup_request_ies_container>;
+using ho_cancel_s = elementary_procedure_option<ho_cancel_ies_container>;
+using setup_list_l = dyn_array<setup_item_s>;
+struct setup_item_s { uint8_t item_id; bool opt_leaf_present = false; uint8_t opt_leaf; };
+struct ng_setup_request_ies_container {
+  bool ran_node_name_present = false;
+  bool ue_retention_info_present = false;
+  uint64_t global_ran_node_id;
+  std::string ran_node_name;
+  uint8_t ue_retention_info;
+  setup_list_l supported_list;
+  static const asn1::table::ie_container_desc desc;
+};
+struct ho_cancel_ies_container {
+  uint64_t amf_ue_ngap_id;
+};
 struct ngap_elem_procs_o {
   struct init_msg_c {
     ng_setup_request_s& ng_setup_request();
@@ -60,10 +77,12 @@ def make_tree(root: Path):
     w("include/ocudu/ran/logical_channel/lcid_dl_sch.h", MAC_DEF)
     w("lib/rrc/handler.cpp", '#include "ocudu/asn1/rrc_nr/dl_dcch_msg.h"\nusing namespace asn1::rrc_nr;\n'
       "void f(){ rrc_recfg_s r; sib2_s s; int t = x.t300; }\n")
-    w("lib/ngap/ngap.cpp", "#include \"ocudu/asn1/ngap/ngap.h\"\nvoid g(){ asn1::ngap::ng_setup_request_s m; }\n")
+    w("lib/ngap/ngap.cpp", "#include \"ocudu/asn1/ngap/ngap.h\"\nvoid g(){ asn1::ngap::ng_setup_request_s m; m.global_ran_node_id = 1; m.ran_node_name_present = true;"
+      " m.supported_list[0].item_id = 1; }\n")
+    w("lib/ngap/other.cpp", "#include \"ocudu/asn1/ngap/ngap.h\"\nvoid o(){ int x = ue_retention_info; }\n")
     w("lib/mac/dl.cpp", "void h(){ auto l = lcid_dl_sch_t::TA_CMD; }\n")
     w("tests/unittests/rrc_test.cpp", "#include \"ocudu/asn1/rrc_nr/dl_dcch_msg.h\"\nvoid t(){ asn1::rrc_nr::sib9_s s; }\n")
-    w("tests/unittests/ngap_test.cpp", "void t(){ asn1::ngap::ho_cancel_s s; }\n")
+    w("tests/unittests/ngap_test.cpp", "void t(){ asn1::ngap::ho_cancel_s s; s.amf_ue_ngap_id = 1; }\n")
 
 
 class ParserTest(unittest.TestCase):
@@ -111,6 +130,23 @@ class ScanTest(unittest.TestCase):
         self.assertEqual(self.status("rrc.ie.sib1.uac_barr_info.set_idx"), "packed_unused")
         self.assertNotIn("rrc.ie.sib1.uac_barr_info_present", self.by_id)
 
+    def test_pdu_ie_walk(self):
+        self.assertEqual(self.status("ngap.ie.ng_setup_request.global_ran_node_id"), "implemented")
+        self.assertEqual(self.status("ngap.ie.ng_setup_request.ran_node_name"), "implemented")
+        self.assertIn("optional", self.by_id["ngap.ie.ng_setup_request.ran_node_name"]["note"])
+        self.assertNotIn("ngap.ie.ng_setup_request.ran_node_name_present", self.by_id)
+        # nested through the `_l` list typedef
+        self.assertEqual(self.status("ngap.ie.ng_setup_request.supported_list.item_id"), "implemented")
+        self.assertEqual(self.status("ngap.ie.ng_setup_request.supported_list.opt_leaf"), "packed_unused")
+
+    def test_pdu_ie_weak_match_is_flagged(self):
+        it = self.by_id["ngap.ie.ng_setup_request.ue_retention_info"]
+        self.assertEqual(it["status"], "implemented")
+        self.assertIn("weak", it["note"])
+
+    def test_pdu_ie_of_unused_message(self):
+        self.assertEqual(self.status("ngap.ie.ho_cancel.amf_ue_ngap_id"), "test_only")
+
     def test_mac_catalog_uses_qualified_enumerators(self):
         self.assertEqual(self.status("mac.dl.ta_cmd"), "implemented")
         self.assertEqual(self.status("mac.dl.drx_cmd"), "packed_unused")
@@ -130,6 +166,31 @@ class ScanTest(unittest.TestCase):
         ]}))
         verdicts = {x["id"]: x["verdict"] for x in cross_check(seed, self.scan["items"])}
         self.assertEqual(verdicts, {"a": "agree", "b": "disagree", "c": "agree", "d": "not_scanned", "e": "unmapped"})
+
+
+class DiffTest(unittest.TestCase):
+    def _items(self, **st):
+        return {"source": {}, "items": [{"id": k, "protocol": "ngap", "kind": "ie", "status": v} for k, v in st.items()]}
+
+    def test_diff_classifies_changes(self):
+        old = self._items(a="packed_unused", b="implemented", c="implemented", gone="implemented")
+        new = self._items(a="implemented", b="packed_unused", c="implemented", fresh="packed_unused")
+        d = diff_scans(old, new)
+        self.assertEqual([r["id"] for r in d["improved"]], ["a"])
+        self.assertEqual([r["id"] for r in d["regressed"]], ["b"])
+        self.assertEqual([r["id"] for r in d["added"]], ["fresh"])
+        self.assertEqual([r["id"] for r in d["removed"]], ["gone"])
+        self.assertIn("`a`: packed_unused -> implemented", render_diff(d))
+
+    def test_cli_diff_and_regression_gate(self):
+        with tempfile.TemporaryDirectory() as t:
+            t = Path(t)
+            (t / "o.json").write_text(json.dumps(self._items(a="implemented")))
+            (t / "n.json").write_text(json.dumps(self._items(a="packed_unused")))
+            self.assertEqual(main(["diff", str(t / "o.json"), str(t / "n.json"), "--report", str(t / "d.md")]), 0)
+            self.assertEqual(main(["diff", str(t / "o.json"), str(t / "n.json"), "--report", str(t / "d.md"),
+                                   "--fail-on-regression"]), 1)
+            self.assertEqual(main(["diff", str(t / "o.json"), str(t / "missing.json")]), 2)
 
 
 class CliTest(unittest.TestCase):

@@ -86,24 +86,60 @@ def render(scan: dict, cross: list[dict] | None, max_list: int = 40) -> str:
 
     ie = [i for i in items if i["kind"] == "ie"]
     if ie:
-        L.append("## IE-level coverage (RRC fields)")
-        L.append("")
-        L.append("Walks the fields of selected RRC structs and checks whether any production code that includes the RRC ASN.1 mentions the "
-                 "field name. Common names can give false positives, so treat 'implemented' as an upper bound and the unreferenced list as reliable.")
-        L.append("")
-        by_root: dict[str, list[dict]] = defaultdict(list)
-        for i in ie:
-            by_root[i["group"]].append(i)
-        L.append("| Struct | Fields | Referenced | Unreferenced | Referenced % |\n|---|---:|---:|---:|---:|")
-        for root, rows in sorted(by_root.items(), key=lambda kv: -len(kv[1])):
-            used = sum(1 for r in rows if r["status"] in (IMPLEMENTED, TEST_ONLY))
-            L.append(f"| `{root}` | {len(rows)} | {used} | {len(rows) - used} | {_pct(used, len(rows))} |")
-        L.append("")
-        for root in ("sib1_s", "mib_s"):
-            rows = [r for r in by_root.get(root, []) if r["status"] == PACKED_UNUSED]
-            if rows:
-                L.append(f"<details><summary>Unreferenced fields of <code>{root}</code> ({len(rows)})</summary>\n")
-                for r in rows[:max_list * 5]:
-                    L.append(f"- `{r['name']}`")
-                L.append("\n</details>\n")
+        L += _ie_sections(items, max_list)
     return "\n".join(L) + "\n"
+
+
+def _ie_sections(items: list[dict], max_list: int) -> list[str]:
+    L: list[str] = []
+    L.append("## IE-level coverage")
+    L.append("")
+    L.append("Walks the fields (RRC structs) or protocol IEs (NGAP, F1AP, E1AP, XnAP, NRPPa message containers) and checks whether "
+             "production code mentions them. For the non-RRC protocols an IE counts only when the file that mentions it also names the "
+             "message (a `weak` match, name found only elsewhere in the protocol, is counted but marked in the JSON). "
+             "Common names can still give false positives, so treat 'referenced' as an upper bound and the unreferenced lists as reliable.")
+    L.append("")
+    for proto in ORDER:
+        rows_p = [i for i in items if i["protocol"] == proto and i["kind"] == "ie"]
+        if not rows_p:
+            continue
+        by_root: dict[str, list[dict]] = defaultdict(list)
+        for i in rows_p:
+            by_root[i["group"]].append(i)
+        L.append(f"### {TITLES[proto]}")
+        L.append("")
+        used_all = sum(1 for r in rows_p if r["status"] in (IMPLEMENTED, TEST_ONLY))
+        L.append(f"{len(rows_p)} IEs, {used_all} referenced ({_pct(used_all, len(rows_p))}).")
+        L.append("")
+        if proto == "rrc":
+            L.append("| Struct | Fields | Referenced | Unreferenced | Referenced % |\n|---|---:|---:|---:|---:|")
+            for root, rows in sorted(by_root.items(), key=lambda kv: -len(kv[1])):
+                used = sum(1 for r in rows if r["status"] in (IMPLEMENTED, TEST_ONLY))
+                L.append(f"| `{root}` | {len(rows)} | {used} | {len(rows) - used} | {_pct(used, len(rows))} |")
+            L.append("")
+            for root in ("sib1_s", "mib_s"):
+                rows = [r for r in by_root.get(root, []) if r["status"] == PACKED_UNUSED]
+                if rows:
+                    L.append(f"<details><summary>Unreferenced fields of <code>{root}</code> ({len(rows)})</summary>\n")
+                    for r in rows[:max_list * 5]:
+                        L.append(f"- `{r['name']}`")
+                    L.append("\n</details>\n")
+            continue
+        # Messages the code handles but whose optional top-level IEs it never touches.
+        gaps = []
+        for root, rows in by_root.items():
+            top = [r for r in rows if r["name"].count(".") == 1]
+            if not any(r["status"] in (IMPLEMENTED, TEST_ONLY) for r in top):
+                continue
+            miss = [r["name"].split(".")[-1] for r in top if r["status"] == PACKED_UNUSED]
+            if miss:
+                gaps.append((root, len(top), miss))
+        gaps.sort(key=lambda g: (-len(g[2]), g[0]))
+        L.append(f"Messages in use whose top-level IEs are never referenced ({len(gaps)} messages, largest first):")
+        L.append("")
+        L.append("| Message | IEs | Unreferenced IEs |\n|---|---:|---|")
+        for root, n, miss in gaps[:max_list]:
+            more = f", +{len(miss) - 8} more" if len(miss) > 8 else ""
+            L.append(f"| `{root}` | {n} | {', '.join(f'`{m}`' for m in miss[:8])}{more} |")
+        L.append("")
+    return L
