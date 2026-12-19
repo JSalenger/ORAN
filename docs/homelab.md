@@ -30,6 +30,7 @@ Use `--dry-run` to print every privileged command without running it.
 | `trace` | reads the gNB log (and optional Open5GS logs) and prints how far a phone attach got, the likely cause where it stopped, known failure signatures, and possible unsupported spec features. `--json out.json` writes a machine-readable report |
 | `selftest` | hardware-free test: renders ZMQ configs, starts the gNB and srsUE (from srsRAN_4G) against local Open5GS, waits, then runs `trace`. Exits 1 if the attach did not complete |
 | `check-config` | renders the gNB config and has `gnb --check_config` validate it without opening the radio, then explains any rejection in plain language (needs a `gnb` built from the JSalenger/ocudu fork) |
+| `dashboard` | serves a local web page over a folder of JSON outputs (`trace --json`, `doctor --json`, `spec_coverage scan --json`, `oran-soak --json`, the fuzz importer): spec coverage by protocol, failures by stage and signature with example log lines, and diffs between two runs. See [Diagnostics dashboard](#diagnostics-dashboard) |
 | `up` | all of the above in order, runs the doctor, then starts `gnb` (refuses if any check fails) |
 
 ## Attach tracer
@@ -103,3 +104,19 @@ against a mock device, never real hardware, so the B210 stays the supported path
    experimental warning, checks that the configured driver was found, and checks the band and gains against the
    limits of that radio (these are conservative hints, not datasheet values). `render` writes the matching
    `ru_sdr` section.
+
+## Diagnostics dashboard
+
+```
+python3 -m oran_homelab doctor --json ~/.oran-homelab/runs/doctor-1.json
+python3 -m oran_homelab trace  --json ~/.oran-homelab/runs/attach-1.json
+python3 -m oran_homelab dashboard            # http://127.0.0.1:8765/
+python3 -m oran_homelab dashboard --data docs/spec-coverage   # any folder of tool JSON
+```
+
+Drop any of the tools' JSON files into the folder (`--data`, default `~/.oran-homelab/runs`); the kind is detected from the
+content and a reload picks up new files. Runs are ordered by the time inside the file (`generated_at`, or the spec scan's commit date),
+falling back to the file's modification time. The page shows trends over time, one view per run kind, and a compare view that
+diffs two runs of the same kind (stage progress, signature counts, new and resolved failures, spec items whose status changed).
+It listens on this machine only unless you pass `--host`; it has no login and shows raw log lines, so keep it off untrusted networks.
+It uses only the Python standard library and loads nothing from the internet.

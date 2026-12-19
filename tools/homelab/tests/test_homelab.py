@@ -396,7 +396,6 @@ class PersistNat(unittest.TestCase):
         with mock.patch("subprocess.run") as sp:
             sp.return_value.returncode = 0
             self.assertEqual(main(["persist-nat", "-c", EXAMPLE], host=FakeHost()), 0)
-        cmds = [c.args[0][-3:] if c.args[0][0] != "tee" else c.args[0] for c in sp.call_args_list]
         flat = [" ".join(c.args[0]) for c in sp.call_args_list]
         self.assertTrue(any("tee /etc/systemd/system/oran-homelab-nat.service" in f for f in flat))
         self.assertTrue(any("enable --now oran-homelab-nat.service" in f for f in flat))
