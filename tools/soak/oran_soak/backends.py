@@ -26,7 +26,7 @@ class Backend:
 
 class Tail:
     def __init__(self, path):
-        self.path, self.pos, self.all = path, 0, []
+        self.path, self.pos, self.all, self.partial = path, 0, [], ""
 
     def new(self) -> list[str]:
         try:
@@ -36,7 +36,9 @@ class Tail:
                 self.pos = f.tell()
         except FileNotFoundError:
             return []
-        lines = data.splitlines()
+        data = self.partial + data
+        lines = data.split("\n")
+        self.partial = lines.pop()  # a half-written last line is held back until its newline arrives
         self.all += lines
         return lines
 
@@ -204,3 +206,100 @@ class MockBackend(Backend):
         return out
 
     def all_log_lines(self): return getattr(self, "all", [])
+
+
+_UNIT = {"": 1.0, "k": 1e3, "M": 1e6, "G": 1e9}
+
+
+def _rate(tok: str) -> float:
+    m = re.fullmatch(r"([0-9.]+)([kMG]?)", tok)
+    return float(m.group(1)) * _UNIT[m.group(2)] if m else 0.0
+
+
+# pci rnti | cqi ri mcs brate ok nok (%) dl_bs | pusch rsrp ri mcs brate ok nok (%) bsr ta phr
+ROW = re.compile(r"^\s*(\d+)\s+([0-9a-f]{2,4})\s*\|\s*(\d+)\s+\S+\s+\d+\s+(\S+)\s+(\d+)\s+(\d+)\s+(\d+)%\s+\S+\s*\|"
+                 r"\s*\S+\s+\S+\s+\d+\s+\d+\s+(\S+)\s+(\d+)\s+(\d+)\s+(\d+)%")
+
+
+class TestModeBackend(Backend):
+    """Hardware-free multi-UE stress using the gNB's own test mode (no_core + ru_dummy): the gNB cycles N UEs through
+    create / traffic / release by itself. The harness watches the metrics table, so attach/detach churn is observed
+    (an RNTI appearing / disappearing), not driven. Scenario keys: [gnb] cmd, [testmode] gone_after_s, nok_pct_alarm."""
+
+    passive = True
+
+    def __init__(self, sc: dict):
+        self.sc, self.dir = sc, sc.get("work", {}).get("dir", "/tmp/oran-soak")
+        os.makedirs(self.dir, exist_ok=True)
+        self.proc, self.tail, self.last_seen, self.rate, self.nok, self.last_ok = None, None, {}, {}, {}, {}
+        self.logtail = Tail(sc.get("gnb", {}).get("logfile", ""))
+        self.events, self.reported, self.seen_ever = [], False, set()
+        self.gone_after = sc.get("testmode", {}).get("gone_after_s", 2.5)
+        self.nok_alarm = sc.get("testmode", {}).get("nok_pct_alarm", 5)
+
+    def start_stack(self):
+        g = self.sc["gnb"]
+        log = os.path.join(self.dir, "gnb.stdout")
+        self.proc = subprocess.Popen(g["cmd"], stdout=open(log, "w"), stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                     start_new_session=True)
+        self.tail = Tail(log)
+        end = time.time() + g.get("ready_timeout_s", 60)
+        while time.time() < end and self.proc.poll() is None:
+            if any("gNB started" in l for l in self.tail.new()):
+                return
+            time.sleep(0.3)
+        raise RuntimeError(f"gnb not ready (exit={self.proc.poll()}); see {log}")
+
+    def stop_stack(self):
+        if self.proc and self.proc.poll() is None:
+            os.killpg(self.proc.pid, signal.SIGINT)
+            try:
+                self.proc.wait(10)
+            except subprocess.TimeoutExpired:
+                os.killpg(self.proc.pid, signal.SIGKILL)
+
+    def observe(self, now_wall: float):
+        """Return (new_lines, events) where events are ('attach'|'detach', rnti, detail)."""
+        lines = self.tail.new()
+        ev = []
+        self.extra = self.logtail.new() if self.logtail.path else []
+        for l in lines:
+            m = ROW.match(l)
+            if not m:
+                continue
+            rnti = m.group(2)
+            dl_ok_now = int(m.group(5))
+            if rnti not in self.last_seen or now_wall - self.last_seen[rnti] > self.gone_after:
+                ev.append(("attach", rnti, "ue appeared in metrics"))
+                self.seen_ever.add(rnti)
+            elif dl_ok_now < self.last_ok.get(rnti, 0):
+                # Counters restarted: the gNB released and re-created this UE (RNTI is reused within the guard time).
+                ev += [("detach", rnti, "ue released"), ("attach", rnti, "ue re-created")]
+            self.last_ok[rnti] = dl_ok_now
+            self.last_seen[rnti] = now_wall
+            self.rate[rnti] = _rate(m.group(4))
+            dl_ok, dl_nok, ul_ok, ul_nok = int(m.group(5)), int(m.group(6)), int(m.group(9)), int(m.group(10))
+            tot = dl_ok + dl_nok + ul_ok + ul_nok
+            if tot and 100.0 * (dl_nok + ul_nok) / tot > self.nok_alarm:
+                ev.append(("nok", rnti, f"rnti {rnti} HARQ nok {100.0 * (dl_nok + ul_nok) / tot:.1f}% (dl {dl_nok}/{dl_ok + dl_nok}, ul {ul_nok}/{ul_ok + ul_nok})"))
+        for rnti, t in list(self.last_seen.items()):
+            if now_wall - t > self.gone_after and rnti in self.rate:
+                self.rate.pop(rnti)
+                ev.append(("detach", rnti, "ue left metrics"))
+        return (self.extra if self.logtail.path else lines), ev
+
+    def measure_mbps(self):
+        # Only report with the full UE set up, otherwise attach/detach ramps look like throughput drops.
+        self.peak = max(getattr(self, "peak", 0), len(self.rate))
+        return round(sum(self.rate.values()) / 1e6, 1) if self.rate and len(self.rate) >= self.peak else None
+
+    def poll(self):
+        rc = self.proc.poll() if self.proc else None
+        if rc is not None and not self.reported:
+            self.reported = True
+            sig = f"signal {signal.Signals(-rc).name}" if rc < 0 else f"exit code {rc}"
+            return [("gnb", "crash", f"gnb died with {sig}")]
+        return []
+
+    def all_log_lines(self):
+        return (self.tail.all if self.tail else []) + self.logtail.all

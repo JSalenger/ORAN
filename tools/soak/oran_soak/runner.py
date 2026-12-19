@@ -26,7 +26,19 @@ def run(be: Backend, n_ues: int, duration_s: float, seed: int, traffic_every_s: 
                 if kind == "crash" and stop_on_crash:
                     reg.duration_s = t
                     return reg, be.all_log_lines()
-            if i < len(ev) and ev[i].t_s <= t:
+            if getattr(be, "passive", False):
+                lines, obs = be.observe(time.time())
+                reg.scan_log("gnb", lines, t)
+                for kind, rnti, detail in obs:
+                    if kind == "attach":
+                        reg.attach_attempts += 1
+                        reg.attach_ok += 1
+                    elif kind == "detach":
+                        reg.detach_attempts += 1
+                        reg.detach_ok += 1
+                    else:
+                        reg.add("harq_errors", "gnb", t, detail, None)
+            elif i < len(ev) and ev[i].t_s <= t:
                 e = ev[i]
                 i += 1
                 if e.action == "attach":

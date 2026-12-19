@@ -18,6 +18,15 @@ ASSERT_RX = re.compile(r"(?i)\bassert(ion)?\b.*(fail|violat)|\bAssertion\b|\bFat
                        r"AddressSanitizer|UndefinedBehaviorSanitizer|backward-cpp|Stack trace")
 
 
+# Runtime-health signatures (kind, regex, short label). Detail is the label so repeats collapse into one entry with a count.
+HEALTH = [
+    ("realtime_failure", re.compile(r"Real-time failure in RU: received late DL"), "RU: late DL request (slot deadline missed)"),
+    ("realtime_failure", re.compile(r"Real-time failure in RU: detected late PRACH"), "RU: late PRACH request"),
+    ("harq_anomaly", re.compile(r"Discarding CRC. Cause: UL HARQ process is not expecting CRC"), "SCHED: UL HARQ not expecting CRC"),
+    ("overload", re.compile(r"\bdiscarded\b.*(queue|full)|queue is full|pool.*(deplet|exhaust)", re.I), "queue/pool overload"),
+]
+
+
 @dataclass
 class Failure:
     kind: str          # crash | assert | attach_failure | detach_failure | throughput_drop | stall
@@ -54,6 +63,14 @@ class Register:
         for ln in lines:
             if ASSERT_RX.search(ln):
                 self.add("assert", component, t_s, ln.strip())
+            if "[W]" in ln or "[E]" in ln:
+                # Generic warning/error: strip numbers so repeats of one message collapse into one counted entry.
+                body = re.sub(r"^\S+\s+", "", ln.strip())
+                body = re.sub(r"\[\s*[\d.]+\]|0x[0-9a-fA-F]+|\d+(\.\d+)?", "#", body)
+                self.add("log_warning" if "[W]" in ln else "log_error", component, t_s, body)
+            for kind, rx, label in HEALTH:
+                if rx.search(ln):
+                    self.add(kind, component, t_s, label)
 
     def to_dict(self, log_lines: list[str]) -> dict:
         rep = tr.analyse(log_lines)

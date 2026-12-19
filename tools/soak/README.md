@@ -14,3 +14,15 @@ Status: the `process` backend is untested against a real OCUDU/Open5GS/srsUE sta
 point-to-point, so more than one UE needs a ZMQ broker between the gNB and the UEs (GNU Radio flowgraph).
 
 Tests: `python -m unittest discover -s tools/soak/tests`
+
+## Hardware-free run that works today (`testmode` backend)
+`scenarios/testmode.toml` starts an OCUDU gNB with `no_core` and `ru_dummy` and uses the gNB's own test mode to cycle 16
+UEs through create / traffic / release, with no core or radio. Copy `scenarios/gnb-testmode.yml` to `/tmp/oran-soak/` and
+point the `gnb` command at your build. It exercises DU/MAC/scheduler/RLC/F1/E1, not RRC/NAS or the PHY.
+
+    python -m oran_soak scenarios/testmode.toml --duration 300 --traffic-every 5
+
+First run (4-core sandbox, OCUDU `dev` d2d42df, 16 UEs, 300 s): no crash or assert. Findings: warning bursts at start-up
+(late UL/DL requests, `Payload pool is empty` BSR discards, UCI/CRC discarded because no grant was found) and
+several 5-second throughput dips from about 95 to about 35 Mbit/s. The late-slot warnings are likely CPU starvation on
+4 cores at real-time slot rate, so they need a rerun on a bigger machine before being called RAN bugs.
