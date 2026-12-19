@@ -90,11 +90,12 @@ async function route() {
   clearTimeout(timer);
   const page = $("page"), h = location.hash || "#/";
   $("nav-home").setAttribute("aria-current", h === "#/" || h.startsWith("#/panel/") ? "page" : "false");
-  $("nav-runs").setAttribute("aria-current", h === "#/runs" ? "page" : "false");
+  $("nav-runs").setAttribute("aria-current", h.startsWith("#/runs") ? "page" : "false");
   $("nav-hardware").setAttribute("aria-current", h === "#/hardware" ? "page" : "false");
   $("nav-tests").setAttribute("aria-current", h === "#/tests" ? "page" : "false");
   try {
-    if (h === "#/runs") return window.RunsPage.mount(page);
+    const rm = h.match(/^#\/runs(?:\/(.+))?$/);
+    if (rm) return window.RunsPage.mount(page, rm[1] && decodeURIComponent(rm[1]));
     if (h === "#/hardware") return await window.HistoryPages.hardware(page);
     if (h === "#/tests") return await window.HistoryPages.tests(page);
     const m = h.match(/^#\/panel\/([\w\-]+)$/);

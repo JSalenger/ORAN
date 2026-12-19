@@ -39,7 +39,7 @@ async function tests() {
     if (flagged.length) card.append(el("h3", {}, "Regression flags"), table([{t: "Run"}, {t: "Commits"}, {t: "What got worse"}], flagged.map(r => el("tr", {}, el("td", {}, r.id, el("small", {class: "mut"}, " " + when(r.time))),
       el("td", {}, r.flaky ? "same commit " + shortSha(r.commit) : r.commits ? `${shortSha(r.commits.from)} → ${shortSha(r.commits.to)}` : "unknown"),
       el("td", {}, r.flaky ? el("div", {}, tag("WARN"), " flaky or environment: result changed on the same commit") : null, r.regression.map(w => el("div", {}, w)))))));
-    card.append(el("h3", {}, "Recent runs"), table([{t: "Result"}, {t: "Run"}, {t: "Commit"}, {t: "Outcome"}], s.runs.slice(-8).reverse().map(r => el("tr", {}, el("td", {}, tag(r.ok ? "PASS" : "FAIL")), el("td", {}, el("button", {on: {click: () => show(r.id)}}, r.id)), el("td", {}, el("code", {}, shortSha(r.commit))), el("td", {}, r.text)))));
+    card.append(el("h3", {}, "Recent runs"), table([{t: "Result"}, {t: "Run"}, {t: "Commit"}, {t: "Outcome"}], s.runs.slice(-8).reverse().map(r => el("tr", {}, el("td", {}, tag(r.ok ? "PASS" : "FAIL")), el("td", {}, el("button", {on: {click: () => { location.hash = "#/runs/" + encodeURIComponent(r.id); }}}, r.id)), el("td", {}, el("code", {}, shortSha(r.commit))), el("td", {}, r.text)))));
     v.append(card);
   }
   const b = d.bench, form = el("form", {}), msg = el("p", {class: "mut", role: "status"});

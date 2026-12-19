@@ -115,7 +115,7 @@ function drawDiff(d) {
 }
 
 window.RunsPage = {
-  mount(page) {
+  mount(page, openId) {
     RUNS = []; current = null;
     page.replaceChildren(el("main", {class: "runs"},
       el("aside", {}, el("div", {class: "card"}, el("h2", {}, "Runs"), el("div", {id: "runs"})),
@@ -123,7 +123,7 @@ window.RunsPage = {
           el("p", {class: "row"}, el("button", {id: "cgo"}, "Compare")), el("p", {class: "mut", id: "cmsg"}))),
       el("section", {id: "view", "aria-live": "polite"})));
     $("cgo").addEventListener("click", compare);
-    renderRuns().catch(e => { $("view").textContent = "Could not load runs: " + e.message; });
+    renderRuns().then(() => openId && show(openId)).catch(e => { $("view").textContent = "Could not load runs: " + e.message; });
   }
 };
 })();

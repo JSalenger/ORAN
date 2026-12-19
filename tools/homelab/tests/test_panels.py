@@ -223,7 +223,7 @@ class Http(Base):
         self.assertEqual(self.get("/api/panel-schema")[0], 200)
 
     def test_static_whitelist(self):
-        for name in ("app.js", "common.js", "runs.js", "style.css"):
+        for name in ("app.js", "common.js", "runs.js", "history.js", "style.css"):
             self.assertEqual(self.get("/static/" + name)[0], 200, name)
         self.assertEqual(self.get("/static/..%2Fdashboard.py")[0], 404)
         self.assertEqual(self.get("/static/index.html")[0], 404)
