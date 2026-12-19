@@ -19,7 +19,9 @@ def load(path: Path) -> dict:
 def diff_scans(old: dict, new: dict) -> dict:
     a = {i["id"]: i for i in old["items"]}
     b = {i["id"]: i for i in new["items"]}
-    improved, regressed, other = [], [], []
+    improved: list[dict] = []
+    regressed: list[dict] = []
+    other: list[dict] = []
     for id_ in sorted(a.keys() & b.keys()):
         s0, s1 = a[id_]["status"], b[id_]["status"]
         if s0 == s1:
