@@ -1,0 +1,90 @@
+{
+  "failures": [],
+  "fuzz": {
+    "seconds_per_target": 120,
+    "targets": [
+      {
+        "target": "cu_cp_fuzzer",
+        "exit_code": 0,
+        "seconds": 122,
+        "execs": 793,
+        "coverage": 108438,
+        "features": 267790,
+        "reproducers": []
+      },
+      {
+        "target": "e1ap_pdu_decoder_fuzzer",
+        "exit_code": 0,
+        "seconds": 121,
+        "execs": 2047016,
+        "coverage": 3719,
+        "features": 8283,
+        "reproducers": []
+      },
+      {
+        "target": "f1ap_pdu_decoder_fuzzer",
+        "exit_code": 0,
+        "seconds": 121,
+        "execs": 1671222,
+        "coverage": 6588,
+        "features": 11816,
+        "reproducers": []
+      },
+      {
+        "target": "gtpu_pdu_fuzzer",
+        "exit_code": 0,
+        "seconds": 121,
+        "execs": 2974013,
+        "coverage": 1048,
+        "features": 1446,
+        "reproducers": []
+      },
+      {
+        "target": "mac_ul_processor_fuzzer",
+        "exit_code": 0,
+        "seconds": 121,
+        "execs": 10389,
+        "coverage": 7851,
+        "features": 15153,
+        "reproducers": []
+      },
+      {
+        "target": "ngap_pdu_decoder_fuzzer",
+        "exit_code": 0,
+        "seconds": 121,
+        "execs": 2125245,
+        "coverage": 5946,
+        "features": 13109,
+        "reproducers": []
+      },
+      {
+        "target": "ofh_receiver_fuzzer",
+        "exit_code": 0,
+        "seconds": 122,
+        "execs": 7234,
+        "coverage": 14347,
+        "features": 43022,
+        "reproducers": []
+      },
+      {
+        "target": "rrc_ue_fuzzer",
+        "exit_code": 0,
+        "seconds": 121,
+        "execs": 15230,
+        "coverage": 20534,
+        "features": 46887,
+        "reproducers": []
+      }
+    ],
+    "sanitizers": [
+      "address",
+      "undefined"
+    ],
+    "engine": "libFuzzer",
+    "ocudu_commit": "54059aea9465deddc977f6da550cff1d12a346b6",
+    "note": "Real run on a 4-core sandbox, 120 s per target, clang 18, ASan+UBSan, libFuzzer, seed corpus from tests/fuzz seeds.py. No findings."
+  },
+  "generated_at": "2026-12-19T20:00:21Z",
+  "suite": "fuzz",
+  "commit": "ad3c3ecb2242a5dec14e830cec8d2335ea76ea2a"
+}

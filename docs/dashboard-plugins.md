@@ -92,7 +92,7 @@ Python plugins in `tools/homelab/oran_homelab/plugins/`:
 | file | panels (area) | fed by |
 |---|---|---|
 | `hardware.py` | SDR / SoapySDR (radio), GPSDO and clock lock (clock), host CPU and timing (host), config and authorisation (host), Open5GS services (core), IP forwarding and NAT (core) | `oran-homelab doctor --json` |
-| `tests.py` | CI attach, soak runs, fuzz results, manual bench tests (tests) | `oran-homelab trace --json`, `oran-soak --json`, `oran_soak.fuzz --into`, bench records |
+| `tests.py` | CI attach, soak runs, fuzz results, manual bench tests (tests) | `oran-homelab trace --json`, `oran-soak --json`, `oran_soak.fuzz --into`, `oran_soak.fuzz_run`, bench records |
 
 Run the doctor on a timer (cron or a systemd timer) so the hardware panels have a history: each check shows its last 30
 results, and a check that changes state three or more times is marked flapping (usually a loose cable, USB renegotiation
@@ -108,6 +108,19 @@ A run is flagged as a regression when the run before it in the same suite was be
 stages were reached, soak attach success fell by more than 5 points, median throughput fell by more than 30 percent, or a
 failure signature appeared that was not there before. The flag names the commits it happened between. If both runs are on the
 same commit the result is flagged flaky instead, since the code did not change.
+
+### Nightly fuzz runs
+
+`.github/workflows/fuzz.yml` (nightly at 03:17 UTC, or run it by hand with the seconds per target, an OCUDU ref and a target
+list) builds the fork's `tests/fuzz` harnesses with libFuzzer, ASan and UBSan and runs each for a set time through
+`python -m oran_soak.fuzz_run`. The `fuzz-result` artifact holds `fuzz.json` (the Fuzz results panel input, plus a `fuzz` block
+with executions and coverage per target), the per-target logs and the crash reproducers. Download `fuzz.json` into the dashboard's
+runs folder. The job fails when any harness finds a crash, so a finding is not hidden behind a green nightly. If the fork turns private,
+set the `ORAN_READ_TOKEN` secret; until then the default token reads it. Replay a reproducer with
+`./build/tests/fuzz/<target> crash-file`, or turn it into hex with `tests/fuzz/crash_to_hex.py` in the fork.
+
+`tools/homelab/tests/fixtures/fuzz_real/fuzz-real-01.json` is a real run of this (all 8 harnesses, 120 s each, ASan + UBSan, no
+findings; the OCUDU commit is in `fuzz.ocudu_commit`). Use it with `dashboard --data tools/homelab/tests/fixtures/fuzz_real`.
 
 ### Manual bench tests
 

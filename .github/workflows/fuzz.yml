@@ -1,0 +1,107 @@
+name: Fuzz
+
+# Builds OCUDU's tests/fuzz harnesses with libFuzzer + ASan + UBSan, runs each for a fixed time and
+# writes a fuzz result the dashboard's Test history page accepts (suite "fuzz"). Crash reproducers are
+# uploaded next to it. Download the `fuzz-result` artifact and drop fuzz.json in the dashboard's runs folder.
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: Run time of each fuzz target, in seconds
+        default: "300"
+      ocudu_ref:
+        description: Branch or commit of JSalenger/ocudu to fuzz
+        default: ""
+      targets:
+        description: Space-separated harness binaries to run (empty = all)
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fuzz
+  cancel-in-progress: false
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+
+      # The fork is public today. If it goes private, set the ORAN_READ_TOKEN secret (read access to JSalenger/ocudu).
+      - uses: actions/checkout@v4
+        with:
+          repository: JSalenger/ocudu
+          ref: ${{ inputs.ocudu_ref || vars.OCUDU_REF || 'dev' }}
+          token: ${{ secrets.ORAN_READ_TOKEN || github.token }}
+          path: ocudu
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang libclang-rt-dev ninja-build cmake libyaml-cpp-dev libfftw3-dev \
+            libmbedtls-dev libsctp-dev libgtest-dev libboost-program-options-dev
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: fuzz-ccache-${{ github.run_id }}
+          restore-keys: fuzz-ccache-
+
+      - name: Build the fuzz harnesses (ASan + UBSan, libFuzzer)
+        run: |
+          sudo apt-get install -y ccache
+          # -march=x86-64-v3 instead of native: the runner CPU varies and clang -Werror rejects some native feature sets.
+          CXX=clang++ CC=clang cmake -S ocudu -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+            -DENABLE_FUZZTESTS=ON -DENABLE_ASAN=ON -DENABLE_UBSAN=ON -DBUILD_TESTING=OFF -DENABLE_DPDK=OFF \
+            -DMARCH=x86-64-v3 -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache
+          cmake --build build --target fuzz_targets -j"$(nproc)"
+
+      - name: Run every harness
+        id: run
+        env:
+          SECONDS_EACH: ${{ inputs.seconds || '300' }}
+          TARGETS: ${{ inputs.targets }}
+        run: |
+          mkdir -p out
+          set +e
+          PYTHONPATH=tools/soak python3 -m oran_soak.fuzz_run --build-dir build/tests/fuzz \
+            --corpus-dir build/tests/fuzz/corpus --seconds "$SECONDS_EACH" --ocudu-dir ocudu --out out/fuzz.json \
+            --crash-dir out/crashes --log-dir out/logs --work-dir /tmp/fuzz-work ${TARGETS:+--targets $TARGETS}
+          echo "status=$?" >> "$GITHUB_OUTPUT"
+          exit 0
+
+      - name: Summary
+        run: |
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          d = json.load(open("out/fuzz.json"))
+          print("| Target | Executions | Coverage | Findings |\n|---|---|---|---|")
+          for t in d["fuzz"]["targets"]:
+              n = sum(1 for f in d["failures"] if f["component"] == t["target"])
+              print(f"| {t['target']} | {t['execs']} | {t['coverage']} | {n} |")
+          for f in d["failures"]:
+              print(f"\n- **{f['component']}**: {f['detail']}")
+          PY
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fuzz-result
+          path: out/
+          retention-days: 30
+
+      # Findings are real bugs in the code under test, so they should not hide behind a green nightly.
+      - name: Fail when a harness found something
+        if: steps.run.outputs.status != '0'
+        run: |
+          echo "Fuzz run status ${{ steps.run.outputs.status }}: see the fuzz-result artifact for the reproducers." >&2
+          exit 1
