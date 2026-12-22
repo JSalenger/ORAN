@@ -19,3 +19,8 @@ CI attach job (ZMQ radio, one srsUE, 5 pings), one JSON message per line. The fi
 `metrics_subscribe`; the rest are DU and scheduler reports. Things it shows that the synthetic file does not: RSRP is exactly
 0.0 dBFS on the virtual radio, `pusch_snr_db` and `pusch_rsrp_db` are absent/-99.9 in reports with no uplink traffic, and
 per-report block counts are too small for a BLER (under 10).
+
+`dashboard/soak/soak-06.json` is a REAL result, not synthetic: the CI soak of 2026-12-19 (OCUDU gNB, Open5GS, 3 srsUE processes
+through the ZMQ broker, 300 s, `ci/attach/run_soak.sh`). 3 of 7 attaches succeeded, iperf3 through a UE measured 2.9 to 4.4 Mbit/s,
+and the gNB logged RLF warnings for UEs that were stopped without a deregistration. The failed attaches are random-access failures of
+the second and third UE, still under investigation. The other `soak-0N.json` files are synthetic.

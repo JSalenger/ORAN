@@ -1,0 +1,178 @@
+{
+ "kind": "soak",
+ "schema_version": 1,
+ "complete": true,
+ "furthest_stage": "pdu_session",
+ "stopped_before": "",
+ "hint": "",
+ "stages": [
+  {
+   "id": "ng_setup",
+   "title": "NG Setup with AMF",
+   "reached": true
+  },
+  {
+   "id": "rrc_setup_request",
+   "title": "Phone sent RRCSetupRequest",
+   "reached": true
+  },
+  {
+   "id": "rrc_setup",
+   "title": "gNB sent RRCSetup",
+   "reached": true
+  },
+  {
+   "id": "rrc_setup_complete",
+   "title": "Phone sent RRCSetupComplete",
+   "reached": true
+  },
+  {
+   "id": "initial_ue",
+   "title": "gNB sent InitialUEMessage to AMF",
+   "reached": true
+  },
+  {
+   "id": "dl_nas",
+   "title": "AMF answered (DownlinkNASTransport)",
+   "reached": true
+  },
+  {
+   "id": "ul_nas",
+   "title": "Phone answered NAS (UplinkNASTransport)",
+   "reached": true
+  },
+  {
+   "id": "security_mode",
+   "title": "RRC security mode complete",
+   "reached": true
+  },
+  {
+   "id": "ics_request",
+   "title": "AMF InitialContextSetupRequest",
+   "reached": true
+  },
+  {
+   "id": "ue_capability",
+   "title": "UE capability information",
+   "reached": true
+  },
+  {
+   "id": "ics_response",
+   "title": "InitialContextSetupResponse to AMF",
+   "reached": true
+  },
+  {
+   "id": "pdu_session_setup_request",
+   "title": "AMF requested a PDU session (PDUSessionResourceSetupRequest)",
+   "reached": true
+  },
+  {
+   "id": "rrc_reconfig_complete",
+   "title": "RRCReconfigurationComplete",
+   "reached": true
+  },
+  {
+   "id": "pdu_session",
+   "title": "PDU session set up",
+   "reached": true
+  }
+ ],
+ "signatures": {},
+ "possible_spec_gaps": [],
+ "recent_errors": [
+  "2026-12-19T21:34:52.901586 [GNB     ] [W] CPU0 scaling governor is not set to performance, which may hinder performance. You can set it to performance using the \"ocudu_performance\" script",
+  "2026-12-19T21:34:52.901602 [GNB     ] [W] CPU1 scaling governor is not set to performance, which may hinder performance. You can set it to performance using the \"ocudu_performance\" script",
+  "2026-12-19T21:34:52.901610 [GNB     ] [W] CPU2 scaling governor is not set to performance, which may hinder performance. You can set it to performance using the \"ocudu_performance\" script",
+  "2026-12-19T21:34:52.901619 [GNB     ] [W] CPU3 scaling governor is not set to performance, which may hinder performance. You can set it to performance using the \"ocudu_performance\" script",
+  "2026-12-19T21:34:52.901629 [GNB     ] [W] DRM KMS polling is enabled, which may hinder performance. You can disable it using the \"ocudu_performance\" script",
+  "2026-12-19T21:34:53.332981 [IO-EPOLL] [E] fd=0: Failed to register file descriptor. Cause: epoll_ctl failed with \"Operation not permitted\"",
+  "2026-12-19T21:34:53.333003 [APP     ] [E] Couldn't register stdin handler",
+  "2026-12-19T21:36:13.682747 [DU-MNG  ] [W] ue=1 rnti=0x4602: RLF detected with cause \"MAC max consecutive undecoded CSIs reached\". Timer of 4000 msec to release UE started...",
+  "2026-12-19T21:36:29.611077 [DU-MNG  ] [W] ue=0 rnti=0x4601: RLF detected with cause \"MAC max consecutive undecoded CSIs reached\". Timer of 4000 msec to release UE started...",
+  "2026-12-19T21:37:30.189501 [DU-MNG  ] [W] ue=1 rnti=0x4604: RLF detected with cause \"MAC max consecutive undecoded CSIs reached\". Timer of 4000 msec to release UE started...",
+  "2026-12-19T21:38:30.973740 [DU-MNG  ] [W] ue=0 rnti=0x4605: RLF detected with cause \"MAC max consecutive undecoded CSIs reached\". Timer of 4000 msec to release UE started...",
+  "2026-12-19T21:38:31.848240 [DU-MNG  ] [W] ue=2 rnti=0x4603: RLF detected with cause \"MAC max consecutive undecoded CSIs reached\". Timer of 4000 msec to release UE started..."
+ ],
+ "generated_at": "2026-12-19T21:40:34Z",
+ "failures": [
+  {
+   "kind": "log_warning",
+   "component": "gnb",
+   "t_s": 0.0,
+   "detail": "[GNB     ] [W] CPU# scaling governor is not set to performance, which may hinder performance. You can set it to performance using the \"ocudu_performance\" script",
+   "ue": null,
+   "count": 4
+  },
+  {
+   "kind": "log_warning",
+   "component": "gnb",
+   "t_s": 0.0,
+   "detail": "[GNB     ] [W] DRM KMS polling is enabled, which may hinder performance. You can disable it using the \"ocudu_performance\" script",
+   "ue": null,
+   "count": 1
+  },
+  {
+   "kind": "log_error",
+   "component": "gnb",
+   "t_s": 0.0,
+   "detail": "[IO-EPOLL] [E] fd=#: Failed to register file descriptor. Cause: epoll_ctl failed with \"Operation not permitted\"",
+   "ue": null,
+   "count": 1
+  },
+  {
+   "kind": "log_error",
+   "component": "gnb",
+   "t_s": 0.0,
+   "detail": "[APP     ] [E] Couldn't register stdin handler",
+   "ue": null,
+   "count": 1
+  },
+  {
+   "kind": "log_warning",
+   "component": "gnb",
+   "t_s": 77.7,
+   "detail": "[DU-MNG  ] [W] ue=# rnti=#: RLF detected with cause \"MAC max consecutive undecoded CSIs reached\". Timer of # msec to release UE started...",
+   "ue": null,
+   "count": 5
+  },
+  {
+   "kind": "attach_failure",
+   "component": "ue1",
+   "t_s": 88.94,
+   "detail": "ue1 attach timeout after 60s",
+   "ue": 1,
+   "count": 2
+  },
+  {
+   "kind": "attach_failure",
+   "component": "ue0",
+   "t_s": 149.34,
+   "detail": "ue0 attach timeout after 60s",
+   "ue": 0,
+   "count": 1
+  },
+  {
+   "kind": "attach_failure",
+   "component": "ue2",
+   "t_s": 213.2,
+   "detail": "ue2 attach timeout after 60s",
+   "ue": 2,
+   "count": 1
+  }
+ ],
+ "soak": {
+  "duration_s": 300.0,
+  "seed": 1,
+  "ues": 3,
+  "attach_attempts": 7,
+  "attach_ok": 3,
+  "attach_success_rate": 0.4286,
+  "detach_attempts": 5,
+  "detach_ok": 5,
+  "mbps_min": 2.93,
+  "mbps_median": 4.4,
+  "mbps_max": 4.4
+ },
+ "suite": "soak",
+ "commit": "4dfa6b7888fdb44bd8ed8d86f57f35ccd09ffda5"
+}

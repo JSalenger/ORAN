@@ -31,6 +31,16 @@ broker forwards unchanged; the gnb's rx accepts any uplink block size, so `--blo
 about 90 RF `overflow` warnings appears in the first second after start, before any UE joins; they did not stop the run. Still
 untested: real srsUE peers (attach, RRC), and long runs.
 
+### In CI (`.github/workflows/attach.yml`, `ci/attach/run_soak.sh`)
+After the single-phone attach, the workflow runs a soak in the same Docker stack: one OCUDU gNB, Open5GS, the broker and 2 to 4
+srsUE processes (default 3, 300 s; `workflow_dispatch` inputs `soak_ues` and `soak_duration`), each UE in its own network
+namespace with its own SIM and IP, attach/detach churn plus an iperf3 run through one attached UE every 20 s. The register
+is written to `ci/attach/out/soak-register.json` (artifact `attach-logs`, and echoed in the job log between
+`SOAK_REGISTER_JSON_BEGIN` and `SOAK_REGISTER_JSON_END`). The job fails on a gNB/core crash or assert, or if no UE attached at all;
+other findings (warnings, failed attaches, throughput drops) are reported but do not gate yet.
+
+Tests: `python -m unittest discover -s tools/soak/tests`
+
 ## Hardware-free run that works today (`testmode` backend)
 `scenarios/testmode.toml` starts an OCUDU gNB with `no_core` and `ru_dummy` and uses the gNB's own test mode to cycle 16
 UEs through create / traffic / release, with no core or radio. Copy `scenarios/gnb-testmode.yml` to `/tmp/oran-soak/` and

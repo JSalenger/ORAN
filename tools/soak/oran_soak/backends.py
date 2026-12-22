@@ -37,6 +37,8 @@ class Backend:
 
 
 class Tail:
+    MAX_KEPT = 300_000  # a warning storm (millions of lines) must not fill memory; the head is what the tracer needs
+
     def __init__(self, path):
         self.path, self.pos, self.all, self.partial = path, 0, [], ""
 
@@ -51,7 +53,8 @@ class Tail:
         data = self.partial + data
         lines = data.split("\n")
         self.partial = lines.pop()  # a half-written last line is held back until its newline arrives
-        self.all += lines
+        if len(self.all) < self.MAX_KEPT:
+            self.all += lines[:self.MAX_KEPT - len(self.all)]
         return lines
 
 
@@ -74,6 +77,7 @@ class ProcessBackend(Backend):
         self.ues: dict[Any, Any] = {}
         self.tails: dict[str, Any] = {}
         self.reported: set[Any] = set()
+        self.failed_attach: set[int] = set()
         self._rx_base = sc.get("broker", {}).get("ue_rx_base", 2100)
         self._tx_base = sc.get("broker", {}).get("ue_tx_base", 2200)
 
@@ -89,7 +93,7 @@ class ProcessBackend(Backend):
                "--ue-rx-base", str(self._rx_base), "--ue-tx-base", str(self._tx_base)]
         pl = b.get("pathloss_db", 0)
         cmd += ["--pathloss-db", ",".join(str(x) for x in pl) if isinstance(pl, list) else str(pl)]
-        for key, flag in (("gnb_tx", "--gnb-tx"), ("gnb_rx", "--gnb-rx"), ("sample_rate", "--sample-rate"), ("block_samples", "--block-samples")):
+        for key, flag in (("gnb_tx", "--gnb-tx"), ("gnb_rx", "--gnb-rx"), ("sample_rate", "--sample-rate"), ("block_samples", "--block-samples"), ("stats_every", "--stats-every")):
             if key in b:
                 cmd += [flag, str(b[key])]
         if b.get("realtime"):
@@ -99,9 +103,16 @@ class ProcessBackend(Backend):
     def start_stack(self):
         stack = list(self.sc.get("stack", []))
         if "broker" in self.sc:
-            stack.insert(0, {"name": "broker", "cmd": self._broker_cmd(), "ready": "broker: up", "ready_timeout_s": 20})
+            entry = {"name": "broker", "cmd": self._broker_cmd(), "ready": "broker: up", "ready_timeout_s": 20}
+            if self.sc["broker"].get("after_stack"):  # start the broker once the gNB is up (the gNB then finds it waiting)
+                stack.append(entry)
+            else:
+                stack.insert(0, entry)
         for s in stack:
             log = os.path.join(self.dir, f"{s['name']}.log")
+            if s.get("external"):  # started and checked by the caller: only read its log
+                self.tails.setdefault(s["name"], Tail(s.get("log", log)))
+                continue
             p = self._spawn(s["name"], s["cmd"], log)
             self.stack[s["name"]] = p
             if s.get("ready"):
@@ -147,9 +158,17 @@ class ProcessBackend(Backend):
             if any(rx.search(l) for l in self.tails[f"ue{ue}"].new()):
                 return True, "attached"
             time.sleep(0.5)
+        # Stop the UE: left running it keeps sending PRACH and collides with the next UE that tries to attach.
+        os.killpg(p.pid, signal.SIGKILL)
+        p.wait(5)
+        self.ues.pop(ue, None)
+        self.failed_attach.add(ue)
         return False, f"ue{ue} attach timeout after {c.get('attach_timeout_s', 30)}s"
 
     def ue_detach(self, ue):
+        if ue in self.failed_attach:  # the failed attach was already reported and the process stopped
+            self.failed_attach.discard(ue)
+            return True, "not attached (attach had failed)"
         p = self.ues.pop(ue, None)
         if p is None or p.poll() is not None:
             return False, f"ue{ue} not running at detach"

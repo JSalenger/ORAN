@@ -15,5 +15,7 @@ RUN git clone --depth 1 --branch ${OPEN5GS_VERSION} https://github.com/open5gs/o
 RUN ln -s /open5gs/src/build /open5gs/build && ln -s /open5gs/src/build/tests/app/5gc /usr/local/bin/5gc
 COPY --from=ocudu docker/open5gs/open5gs-5gc.yml /open5gs/open5gs-5gc.yml.in
 COPY --from=ocudu docker/open5gs/add_users.py docker/open5gs/setup_tun.py /open5gs/
+# iperf3 server for the soak job. Kept after the Open5GS build so adding it does not invalidate the build cache.
+RUN apt-get update && apt-get install -y --no-install-recommends iperf3 && rm -rf /var/lib/apt/lists/*
 COPY core-entrypoint.sh /open5gs/core-entrypoint.sh
 ENTRYPOINT ["/open5gs/core-entrypoint.sh"]

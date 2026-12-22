@@ -91,6 +91,56 @@ class BrokerTest(unittest.TestCase):
         self.gnb_rx = Puller(self.ctx, self.broker.gnb_rx_endpoint)
         self.ue_rx = [Puller(self.ctx, u.rx_endpoint) for u in ues]
 
+    def ul_until(self, expected, limit=3000):
+        """The uplink is aligned to UE time: silence until the gNB's uplink position reaches each UE's first DL sample."""
+        out = None
+        for _ in range(limit):
+            out = self.gnb_rx.block()
+            if np.allclose(out, expected, atol=1e-4):
+                return out
+        self.fail(f"the uplink never reached {expected}, last block starts with {out[0]}")
+
+    def test_uplink_is_aligned_to_the_ue_downlink_start(self):
+        gnb_tx = FakeRep(self.ctx, counter())
+        counter_ul = FakeRep(self.ctx, counter())  # UE uplink block j carries the value j + 1
+        self.fakes += [gnb_tx, counter_ul]
+        ue = UEPort("tcp://127.0.0.1:*", counter_ul.endpoint)
+        self.broker = Broker(gnb_tx.endpoint, LO, [ue], block_samples=N, log=lambda m: None).start()
+        self.gnb_rx = Puller(self.ctx, self.broker.gnb_rx_endpoint)
+        ue_rx = Puller(self.ctx, ue.rx_endpoint)
+        time.sleep(0.3)  # the gNB downlink runs ahead before the UE joins
+        first = ue_rx.block()[0].real  # downlink block k carries the value k
+        d0_blocks = ue.d0 // N
+        self.assertEqual(d0_blocks + 1, first)
+        for m in range(d0_blocks + 5):
+            out = self.gnb_rx.block()
+            if m < d0_blocks:
+                self.assertTrue(np.all(out == 0), f"uplink block {m} should be silence before the UE's time 0")
+            else:
+                self.assertEqual(out[0].real, m - d0_blocks + 1, f"UE uplink block {m - d0_blocks} must land at gNB block {m}")
+
+    def test_uplink_already_past_ue_time_zero_drops_the_late_part(self):
+        gnb_tx = FakeRep(self.ctx, counter())
+        counter_ul = FakeRep(self.ctx, counter())
+        self.fakes += [gnb_tx, counter_ul]
+        ue = UEPort("tcp://127.0.0.1:*", counter_ul.endpoint)
+        self.broker = Broker(gnb_tx.endpoint, LO, [ue], block_samples=N, log=lambda m: None).start()
+        self.gnb_rx = Puller(self.ctx, self.broker.gnb_rx_endpoint)
+        ue_rx = Puller(self.ctx, ue.rx_endpoint)
+        time.sleep(0.2)
+        ue_rx.block()
+        self.broker.ul_total = ue.d0 + 3 * N  # the gNB uplink is 3 blocks past the UE's time 0 (gNB rx ahead of tx)
+        out = self.gnb_rx.block()
+        self.assertEqual(out[0].real, 4)  # UE uplink block 3 (value 4) lands here; blocks 0..2 were in the past
+
+    def test_stuck_ue_does_not_stall_the_downlink(self):
+        self.make(idle_s=5.0)
+        self.ue_rx[0].block()  # ue0 joins, then never pulls again
+        before = self.broker.stats["dl_blocks"]
+        time.sleep(1.0)
+        self.assertGreater(self.broker.stats["dl_blocks"] - before, 50)
+        self.assertGreater(self.broker.stats["dl_dropped"], 0)
+
     def test_downlink_fan_out_with_pathloss(self):
         self.make(pathloss=(0.0, 20.0))
         for _ in range(5):
@@ -109,22 +159,20 @@ class BrokerTest(unittest.TestCase):
         self.make(pathloss=(0.0, 6.0206))  # ue1 at half amplitude
         for u in self.ue_rx:  # a UE becomes active by asking for downlink
             u.block()
-        out = self.gnb_rx.block()
+        out = self.ul_until(1j * 1 + 1j * 2 * 0.5)
         self.assertEqual(len(out), N)
-        self.assertTrue(np.allclose(out, 1j * 1 + 1j * 2 * 0.5, atol=1e-4))
 
     def test_uplink_only_counts_active_ues(self):
         self.make(ul_gen=(1j, 2j, 4j), pathloss=(0.0, 0.0, 0.0))
         self.ue_rx[0].block()
         self.ue_rx[2].block()  # ue1 never joins
-        out = self.gnb_rx.block()
-        self.assertTrue(np.allclose(out, 5j))
+        self.ul_until(5j)
 
     def test_ue_leaving_drops_out_of_the_sum(self):
         self.make(idle_s=0.4)
         self.ue_rx[0].block()
         self.ue_rx[1].block()
-        self.assertTrue(np.allclose(self.gnb_rx.block(), 3j))
+        self.ul_until(3j)
         deadline = time.time() + 5
         while time.time() < deadline:  # only ue0 keeps asking for downlink
             self.ue_rx[0].block()

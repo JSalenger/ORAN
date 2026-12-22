@@ -30,6 +30,8 @@ services:
       - ./run_attach.sh:/run_attach.sh:ro
       - ./capture_metrics.py:/capture_metrics.py:ro
       - ../../tools/homelab:/homelab:ro
+      - ../../tools/soak:/soak:ro
+      - ./run_soak.sh:/run_soak.sh:ro
       - ./homelab.toml:/homelab.toml:ro
       - ./out:/out
     networks:

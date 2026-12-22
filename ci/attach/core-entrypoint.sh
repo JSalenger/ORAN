@@ -20,5 +20,9 @@ grep -c "tac: [89]" open5gs-5gc.yml && echo "ERROR: TACs 8/9 still present" && e
 # 127.0.0.0/8 is all local on lo, so the per-NF loopback addresses need no extra interfaces.
 until nc -z "$MONGODB_IP" 27017; do echo "waiting for mongodb"; sleep 1; done
 python3 setup_tun.py --ip_range "${UE_IP_RANGE}"
-python3 add_users.py --mongodb "${MONGODB_IP}" --subscriber_data "${SUBSCRIBER_DB}"
+# SUBSCRIBER_DB holds one or more subscribers separated by ";" (the soak job attaches several UEs).
+IFS=';' read -ra SUBS <<< "${SUBSCRIBER_DB}"
+for sub in "${SUBS[@]}"; do
+    python3 add_users.py --mongodb "${MONGODB_IP}" --subscriber_data "${sub}"
+done
 exec stdbuf -oL "$@"
