@@ -9,7 +9,6 @@ Open source 5G software: an O-RAN aligned gNB split into a **Central Unit (CU)**
 - Reliable 3GPP spec coverage in an open source 5G gNB (CU/DU split per TS 38.401, F1 interface), with the gaps tracked in the open.
 - Easy setup so people can run 5G in a homelab: plug in an SDR such as a USRP B210, run one command, attach a phone.
 - Diagnostics that show what is missing and where the RAN fails, which later double as the test oracle for automated work.
-- Long term: a supportable private 5G RAN for labs and campuses.
 
 ## Non-goals (for now)
 
